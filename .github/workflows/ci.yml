@@ -89,7 +89,7 @@ jobs:
 
 
       - name: Verify Docker schema2 and digest promotion in local registry
-        run: python3 backend/scripts/registry_smoke_test.py
+        run: uv run --project backend --frozen python backend/scripts/registry_smoke_test.py
 
       - name: Verify image dependencies match backend/uv.lock
         run: uv run backend/scripts/check_image_deps.py vorrat
