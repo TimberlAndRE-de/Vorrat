@@ -15,3 +15,5 @@ Issue #2 policies and deployment contract: docs/secure-api.md. Keep method/path 
 Issue #5 release policy: docs/release-deployment.md. Publishing is release-published on main only, explicit tag/SHA approval plus protected environment and full reusable CI; never publish from PR/feature workflows or rebuild in the write job. Preserve the same tested Docker schema2/gzip manifest across all tags and explicit external-volume mapping. Physical acceptance remains separate.
 
 Release/v1.3.0 prepares version 1.3.0 only; do not merge/tag/publish/deploy without separate authorization. Owner-deferred physical Dockhand/Restic/Garage integration and restore acceptance belongs to v2.0.0, never mark it passed or weaken recovery/security tests. Runtime/security acceptance and Issue #5 remain open. See docs/v1.3.0-release-preparation.md.
+
+GHCR blob downloads may redirect to HTTPS storage; never forward credentials/cookies across redirects or permit private DNS. docs/ghcr-v1.3.0-recovery.md pins the one-release manual recovery. Never dispatch it, overwrite immutable tags, or substitute a rebuilt image without separate owner approval.

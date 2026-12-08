@@ -1,0 +1,124 @@
+"""Bounded, digest-verified HTTPS blob reads. Never propagate redirect credentials."""
+import concurrent.futures
+import hashlib
+import http.client
+import io
+import ipaddress
+import re
+import socket
+import ssl
+import time
+from urllib.parse import urljoin, urlsplit
+
+MAX_METADATA = 2 * 1024 * 1024
+MAX_LAYER = 256 * 1024 * 1024
+DNS = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+
+
+def safe_url(url):
+    if len(url) > 16384 or any(ord(c) < 33 or ord(c) == 127 for c in url) or '\\' in url:
+        raise ValueError('Unsafe blob destination')
+    parsed = urlsplit(url)
+    if parsed.scheme != 'https' or parsed.username is not None or parsed.password is not None or parsed.fragment or parsed.port not in (None, 443):
+        raise ValueError('Unsafe blob destination')
+    host = parsed.hostname or ''
+    if not re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?', host) or '.' not in host or host.endswith(('.local', '.localhost')):
+        raise ValueError('Unsafe blob destination')
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError('IP-literal blob destination rejected')
+    return parsed
+
+
+def public_addresses(host):
+    future = DNS.submit(socket.getaddrinfo, host, 443, type=socket.SOCK_STREAM)
+    try:
+        results = future.result(timeout=10)
+    finally:
+        future.cancel()
+    addresses = {ipaddress.ip_address(item[4][0]) for item in results}
+    if not addresses or len(addresses) > 16 or any(not ip.is_global or ip.is_multicast
+            or getattr(ip, 'ipv4_mapped', None) or getattr(ip, 'sixtofour', None)
+            or getattr(ip, 'teredo', None) for ip in addresses):
+        raise ValueError('Non-public blob destination rejected')
+    return sorted(map(str, addresses), key=lambda address: (ipaddress.ip_address(address).version, address))
+
+
+def open_https(url, headers, timeout, context):
+    parsed = safe_url(url)
+    addresses = public_addresses(parsed.hostname)
+    # Pin the checked IP, but retain the original DNS Host and TLS SNI/name check.
+    connection = http.client.HTTPSConnection(parsed.hostname, 443, timeout=timeout, context=context)
+    connection._create_connection = lambda address, wait, source: socket.create_connection((addresses[0], 443), wait, source)
+    try:
+        connection.request('GET', parsed.path + ('?' + parsed.query if parsed.query else ''), headers=headers)
+        return connection, connection.getresponse()
+    except Exception:
+        connection.close()
+        raise
+
+
+def download_blob(url, digest, *, authorization=None, sink=None, limit=MAX_METADATA, context=None):
+    """Only the initial URL receives Authorization. Every redirected request is clean.
+
+    HTTP errors/URLs are deliberately sanitized, including signed storage queries.
+    Optional CA context/sink support isolated real-TLS tests and streamed layers.
+    """
+    if not re.fullmatch(r'sha256:[a-f0-9]{64}', digest) or not 0 < limit <= MAX_LAYER:
+        raise ValueError('Invalid blob descriptor')
+    context = context or ssl.create_default_context()
+    if not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED:
+        raise ValueError('TLS verification is required')
+    target = sink if sink is not None else io.BytesIO()
+    seen, deadline, hasher, size = set(), time.monotonic() + 90, hashlib.sha256(), 0
+    try:
+        for hop in range(6):
+            safe_url(url)
+            if url in seen or time.monotonic() >= deadline:
+                raise ValueError('Blob redirect loop or deadline exceeded')
+            seen.add(url)
+            headers = {'Accept': 'application/octet-stream', 'Accept-Encoding': 'identity'}
+            if hop == 0 and authorization:
+                headers['Authorization'] = authorization
+            connection, response = open_https(url, headers, min(30, deadline - time.monotonic()), context)
+            try:
+                if response.status in (301, 302, 303, 307, 308):
+                    location = response.getheader('Location')
+                    if not location or hop == 5:
+                        raise ValueError('Invalid or excessive blob redirects')
+                    url = urljoin(url, location)
+                    continue
+                if response.status != 200 or response.getheader('Content-Encoding', 'identity').lower() != 'identity':
+                    raise ValueError('Unexpected blob response')
+                length = response.getheader('Content-Length')
+                if length is not None and (not length.isdecimal() or int(length) > limit):
+                    raise ValueError('Blob too large')
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise ValueError('Blob deadline exceeded')
+                    if connection.sock:
+                        connection.sock.settimeout(min(30, remaining))
+                    chunk = response.read(min(65536, limit - size + 1))
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > limit:
+                        raise ValueError('Blob too large')
+                    hasher.update(chunk)
+                    target.write(chunk)
+                if length is not None and size != int(length):
+                    raise ValueError('Incomplete blob')
+                if 'sha256:' + hasher.hexdigest() != digest:
+                    raise ValueError('Blob SHA-256 mismatch')
+                return target.getvalue() if sink is None else size
+            finally:
+                response.close()
+                connection.close()
+        raise ValueError('Too many blob redirects')
+    except Exception:
+        # Never include/chains exceptions containing a signed URL or credentials.
+        raise ValueError('Registry blob download failed validation') from None
