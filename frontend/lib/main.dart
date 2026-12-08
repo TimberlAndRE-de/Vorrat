@@ -127,9 +127,7 @@ List<_Tab> _allTabs(BuildContext context) {
 
 /// Main content is centered and capped at this width on wide screens so text
 /// and lists don't stretch uncomfortably far (#135). The bottom [NavigationBar]
-/// is kept at every width, even wide desktop/HA-panel layouts (#199 wireframe
-/// revamp) -- Home Assistant's own left sidebar already fills the "rail"
-/// role there, so a second one would be redundant.
+/// is kept at every width for consistent navigation.
 const double _contentMaxWidth = 900;
 
 class HomeShell extends StatefulWidget {

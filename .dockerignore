@@ -1,0 +1,11 @@
+.git
+.tools
+.verification
+**/.venv
+**/__pycache__
+**/.pytest_cache
+frontend/.dart_tool
+frontend/build
+**/*.db
+**/*.db-*
+**/uploads

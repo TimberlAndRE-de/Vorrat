@@ -127,22 +127,12 @@ class ApiClient {
   /// inviting a retry on top of an in-flight one (#335).
   static const Duration _uploadTimeout = Duration(minutes: 10);
 
-  // Empty serverUrl means "relative to current origin" — correct for the
-  // web build served by the backend itself (direct or via HA Ingress, which
-  // forwards API paths the same way it forwards the HTML/JS). Native builds
-  // and local web dev (served from a different origin than uvicorn) need an
-  // explicit LAN/localhost URL configured once in Settings.
+  // An empty server URL uses the web app origin. Native apps and local
+  // development configure the backend URL in Settings.
   String get _baseUrl => settings.serverUrl;
 
   Uri _uri(String path, [Map<String, String>? query]) {
-    // path is written as '/api/...' at call sites for readability, but the
-    // leading slash must be dropped when there's no explicit baseUrl: a
-    // root-relative reference ("/api/...") resolves against the origin root
-    // and ignores <base href>'s path, which breaks HA Ingress (served under
-    // a dynamic per-session path prefix). A base-relative reference
-    // ("api/...", no leading slash) resolves against <base href> correctly
-    // in every mode: standalone, Ingress, and native/local-dev (explicit
-    // baseUrl, joined with a slash below).
+    // Join API paths to the configured backend or the web document base.
     final relativePath = path.startsWith('/') ? path.substring(1) : path;
     final full = _baseUrl.isEmpty ? relativePath : '$_baseUrl/$relativePath';
     return Uri.parse(full).replace(queryParameters: query);
@@ -322,8 +312,7 @@ class ApiClient {
   /// Resolves a possibly-relative `image_url` (a locally uploaded photo,
   /// e.g. "/uploads/3-ab12cd34.jpg") the same way [exportStockCsvUrl] et al.
   /// resolve API paths -- against an explicit server URL when configured, or
-  /// against the page's own location otherwise (so it keeps resolving
-  /// correctly under HA Ingress's dynamic per-session path prefix). Open
+  /// against the page's own location otherwise. Open
   /// Food Facts URLs are already absolute and pass through unchanged.
   String resolveImageUrl(String imageUrl) {
     final uri = _uri(imageUrl);

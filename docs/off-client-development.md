@@ -21,7 +21,7 @@ The OFF client is configured via environment variables in `backend/app/config.py
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `OFF_BASE_URL` | `https://world.openfoodfacts.org` | Base URL for the OFF API. Override this to point at a test double, a regional OFF instance, or a self-hosted mirror. |
-| `OFF_USER_AGENT` | `Vorrat/0.1 (+https://github.com/MarcelMuechler/vorrat)` | User-Agent header sent to OFF. Customize only if requested by the OFF maintainers. |
+| `OFF_USER_AGENT` | `Vorrat/0.1 (+https://github.com/TimberlAndRE-de/Vorrat)` | User-Agent header sent to OFF. Customize only if requested by the OFF maintainers. |
 
 ## Offline Development
 

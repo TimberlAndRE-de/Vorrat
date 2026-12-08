@@ -509,12 +509,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 12),
                 Center(
                   child: QrImageView(
-                    // Always port 8099, regardless of how this page itself was
-                    // reached — matters when this loads through HA Ingress
-                    // (a dynamic, session-bound proxy path another device can't
-                    // use), where the pairable address is still the add-on's
-                    // own direct LAN port (see vorrat/DOCS.md).
-                    data: '${Uri.base.scheme}://${Uri.base.host}:8099',
+                    // Pair with the reachable server, including proxy scheme/port.
+                    data: settings.serverUrl.isNotEmpty
+                        ? settings.serverUrl
+                        : Uri.base.origin,
                     size: 220,
                   ),
                 ),

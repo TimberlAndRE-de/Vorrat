@@ -224,7 +224,7 @@
   "couldNotImport": "Import fehlgeschlagen: {error}",
   "uploadInProgress": "Wird hochgeladen … das kann bei langsamer Verbindung einige Minuten dauern. App nicht schließen.",
   "couldNotRestore": "Wiederherstellung fehlgeschlagen: {error}",
-  "serverUrlDescription": "Server-URL. Leer lassen, wenn innerhalb von Home Assistant (gleicher Ursprung via Ingress) ausgeführt. Native Apps und lokale Entwicklung benötigen die vollständige URL, z. B. http://192.168.1.20:8099",
+  "serverUrlDescription": "Server-URL. Leer lassen, wenn die Web-App von diesem Server bereitgestellt wird. Native Apps und lokale Entwicklung ben\u00f6tigen die vollst\u00e4ndige URL, z. B. http://192.168.1.20:8099",
   "serverUrlLabel": "Server-URL",
   "barcodeScanningTitle": "Barcode-Scannen",
   "barcodeScanningSubtitle": "Scan-Tab und Kamera-Scan-Buttons anzeigen",
@@ -262,7 +262,7 @@
   "scanQrTitle": "Server-QR-Code scannen",
 
   "cameraUnsupported": "Scannen wird auf diesem Gerät nicht unterstützt.",
-  "cameraInsecureOrigin": "Barcode-Scannen benötigt eine sichere Verbindung. Öffne Vorrat über HTTPS oder Home Assistant, oder installiere die App.",
+  "cameraInsecureOrigin": "Barcode-Scannen benötigt eine sichere Verbindung. Öffne Vorrat über HTTPS oder installiere die App.",
   "cameraPermissionDenied": "Kamerazugriff verweigert. Erlaube den Kamerazugriff, um Barcodes zu scannen.",
   "cameraGenericError": "Kamera konnte nicht gestartet werden.",
   "cameraUnavailable": "Scannen ist momentan nicht verfügbar.",

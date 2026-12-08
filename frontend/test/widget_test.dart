@@ -20,9 +20,7 @@ void main() {
   testWidgets('wide screens still show the bottom bar, not a NavigationRail', (
     WidgetTester tester,
   ) async {
-    // Home Assistant's own left sidebar already fills the "rail" role on
-    // wide/HA-panel layouts (#199 wireframe revamp), so the bottom nav bar
-    // stays consistent at every width instead of switching to a rail.
+    // Keep navigation consistent across phone and desktop layouts.
     final originalSize = tester.view.physicalSize;
     final originalRatio = tester.view.devicePixelRatio;
     tester.view.physicalSize = const Size(1400, 900);

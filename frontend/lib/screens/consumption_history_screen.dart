@@ -13,7 +13,7 @@ import '../widgets/empty_state.dart';
 /// What left stock and why (#322). The backend has had the log, its filters
 /// and a CSV export all along; until now the only way to read it was to
 /// export a spreadsheet and open it somewhere else -- not a workflow on a
-/// phone or in an Ingress webview.
+/// phone or in a browser.
 class ConsumptionHistoryScreen extends StatefulWidget {
   const ConsumptionHistoryScreen({super.key});
 

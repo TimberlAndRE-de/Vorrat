@@ -1,8 +1,7 @@
 from contextlib import asynccontextmanager
-from html import escape as escape_html
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -39,7 +38,7 @@ app = FastAPI(title="Vorrat", version=__version__, lifespan=lifespan)
 print(f"Vorrat backend v{__version__} starting", flush=True)
 
 # ponytail: allow_origins=["*"] is fine here, v1 has no auth and this only
-# ever runs on a trusted home network / behind HA Ingress.
+# ever runs on a trusted home network.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -83,24 +82,9 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 if STATIC_DIR.exists():
 
-    # vorrat/Dockerfile builds with `flutter build web
-    # --base-href=/__INGRESS_BASE__/` — a stable, deliberate marker instead of
-    # Flutter's default "/", so this replace targets an exact token we chose
-    # rather than pattern-matching Flutter's default rendered output (which
-    # could change quote style/whitespace/default across SDK versions).
-    _BASE_HREF_MARKER = '<base href="/__INGRESS_BASE__/">'
-
     @app.get("/", include_in_schema=False)
-    def index(request: Request):
-        # HA Ingress serves this app under a dynamic per-session path prefix
-        # and sets X-Ingress-Path on proxied requests. The app keeps Flutter's
-        # default hash-based routing, so this rewrite on the initial document
-        # load is the only place ingress-awareness is needed.
-        ingress_path = request.headers.get("X-Ingress-Path", "")
+    def index():
         page_html = (STATIC_DIR / "index.html").read_text()
-        page_html = page_html.replace(
-            _BASE_HREF_MARKER, f'<base href="{escape_html(ingress_path, quote=True)}/">'
-        )
         # no-cache (not no-store): still lets the browser send a conditional
         # request and reuse the body on a 304, but forces revalidation every
         # load instead of serving a stale post-update index.html from the
@@ -111,7 +95,7 @@ if STATIC_DIR.exists():
         # Flutter web's build output isn't content-hashed (main.dart.js,
         # flutter_service_worker.js etc keep fixed names across builds), so
         # without this every asset is as cache-stale-prone as index.html
-        # above after an add-on update.
+        # above after an update.
         def file_response(self, *args, **kwargs):
             response = super().file_response(*args, **kwargs)
             response.headers["Cache-Control"] = "no-cache"

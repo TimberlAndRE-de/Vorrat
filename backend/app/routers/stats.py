@@ -34,7 +34,7 @@ def low_stock_products_query(db: Session):
 
 @router.get("", response_model=StatsRead)
 def get_stats(db: Session = Depends(get_db)):
-    """Summary counters for Home Assistant REST sensors (#35) -- deliberately
+    """Inventory summary counters -- deliberately
     just a handful of plain SELECTs, no caching. Expiry status reuses
     stock.py's _status/_effective_expiry so the "expired"/"expiring_soon"
     definitions can never drift between the stock list and this endpoint."""

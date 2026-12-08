@@ -6,7 +6,7 @@
 # business logic are covered by `uv run pytest` (backend/tests/), which is
 # faster, isolated, and runs on every PR. What stays here is only what a real
 # process and a real HTTP stack can exercise: static file serving, the
-# ingress rewrite, uploads served back off disk, the error responses
+# uploads served back off disk, the error responses
 # TestClient can't reproduce, and swapping the SQLite file underneath a live
 # engine.
 set -euo pipefail
@@ -57,15 +57,8 @@ STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
 rm -f "$IMAGE_FILE"
 trap - EXIT
 
-echo "== security: X-Ingress-Path must be HTML-escaped before it reaches <base href> (#181) =="
-INGRESS_BODY=$(curl -s -H 'X-Ingress-Path: "><script>alert(1)</script>' "$BASE/")
-if echo "$INGRESS_BODY" | grep -q '<base href'; then
-  echo "$INGRESS_BODY" | grep -q '<script>alert(1)</script>' \
-    && fail "raw <script> tag from X-Ingress-Path leaked unescaped into the response (XSS)"
-  echo "OK: X-Ingress-Path was HTML-escaped, no raw <script> tag in response"
-else
-  echo "skip: no Flutter static build bundled locally (the index route only exists once vorrat/Dockerfile copies app/static/ in)"
-fi
+echo "== standalone web document =="
+curl -sf "$BASE/" | grep -qF '<base href="/">' || fail "missing standalone web document"
 
 echo "== non-finite numbers are rejected over the real HTTP stack (expect 422) (#228) =="
 # Kept out of pytest on purpose: the schema rejects these there too, but
