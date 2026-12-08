@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'api/client.dart';
+import 'screens/login_screen.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/scan_screen.dart';
 import 'screens/settings_screen.dart';
@@ -64,12 +65,14 @@ class VorratApp extends StatelessWidget {
   final SettingsProvider settings;
   final ScanQueue scanQueue;
   final ScanHistory scanHistory;
+  final ApiClient? api;
 
   const VorratApp({
     super.key,
     required this.settings,
     required this.scanQueue,
     required this.scanHistory,
+    this.api,
   });
 
   @override
@@ -79,23 +82,51 @@ class VorratApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: scanQueue),
         ChangeNotifierProvider.value(value: scanHistory),
-        ProxyProvider<SettingsProvider, ApiClient>(
-          update: (_, settings, _) => ApiClient(settings),
+        ChangeNotifierProxyProvider<SettingsProvider, ApiClient>(
+          create: (_) => api ?? ApiClient(settings),
+          update: (_, settings, previous) => previous ?? api ?? ApiClient(settings),
         ),
         ChangeNotifierProxyProvider<ApiClient, StockProvider>(
           create: (context) => StockProvider(context.read<ApiClient>()),
-          update: (_, api, previous) => previous ?? StockProvider(api),
+          update: (_, api, previous) => previous?.identityVersion == api.identityVersion ? previous! : StockProvider(api),
         ),
       ],
-      child: MaterialApp(
+      child: Builder(builder: (context) => MaterialApp(
+        key: ValueKey(context.watch<ApiClient>().identityVersion),
         title: 'Vorrat',
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         theme: _buildTheme(Brightness.light),
         darkTheme: _buildTheme(Brightness.dark),
-        home: const HomeShell(),
-      ),
+        home: const AuthenticationGate(),
+      )),
     );
+  }
+}
+
+class AuthenticationGate extends StatefulWidget {
+  const AuthenticationGate({super.key});
+  @override
+  State<AuthenticationGate> createState() => _AuthenticationGateState();
+}
+
+class _AuthenticationGateState extends State<AuthenticationGate> {
+  bool _loading = true;
+  @override
+  void initState() {
+    super.initState();
+    final api = context.read<ApiClient>();
+    if (api.sessionChecked) { _loading = false; }
+    else { Future.microtask(() async {
+      try { await api.loadSession(); } catch (_) { /* Fail closed to login. */ }
+      if (mounted) setState(() => _loading = false);
+    }); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final api = context.watch<ApiClient>();
+    if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    return api.currentUser == null ? const LoginScreen() : const HomeShell();
   }
 }
 
@@ -127,9 +158,7 @@ List<_Tab> _allTabs(BuildContext context) {
 
 /// Main content is centered and capped at this width on wide screens so text
 /// and lists don't stretch uncomfortably far (#135). The bottom [NavigationBar]
-/// is kept at every width, even wide desktop/HA-panel layouts (#199 wireframe
-/// revamp) -- Home Assistant's own left sidebar already fills the "rail"
-/// role there, so a second one would be redundant.
+/// is kept at every width for consistent navigation.
 const double _contentMaxWidth = 900;
 
 class HomeShell extends StatefulWidget {

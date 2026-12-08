@@ -122,7 +122,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     // Native apps (Android/iOS) have no origin to fall back to, so an unset
     // server URL means every request has nowhere to go (#198) -- an empty
     // serverUrl on the web build is the *correct*, expected state instead
-    // (same-origin deployment via Docker/HA Ingress, see ApiClient._baseUrl),
+    // (same-origin Docker deployment, see ApiClient._baseUrl),
     // so this only fires for !kIsWeb.
     final serverNotConfigured = !kIsWeb && context.watch<SettingsProvider>().serverUrl.isEmpty;
 

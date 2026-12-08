@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
+import 'session_client.dart';
+import 'platform_client.dart' if (dart.library.html) 'platform_client_web.dart' as platform;
 
 import 'package:http/http.dart' as http;
 
@@ -49,6 +53,29 @@ class ApiException implements Exception {
   /// forms don't expect to hit -- falls back to one generic localized
   /// message instead of the raw body.
   String reason(AppLocalizations l10n) {
+    try {
+      final code = (jsonDecode(body) as Map)['detail'];
+      final message = switch (code) {
+        'invalid_token_scopes' => l10n.tokenInvalidScopes,
+        'invalid_token_expiry' => l10n.tokenInvalidExpiry,
+        'invalid_image' => l10n.mediaInvalid,
+        'invalid_input' => l10n.invalidInputGeneric,
+        'user_not_found' || 'json_required' => l10n.authRequestFailed,
+        'invalid_credentials' => l10n.authInvalidCredentials,
+        'authentication_required' => l10n.authSessionExpired,
+        'login_rate_limited' => l10n.authRateLimited,
+        'last_administrator' => l10n.authLastAdministrator,
+        'invalid_username' => l10n.authUsernameInvalid,
+        'password_length' => l10n.authPasswordLength,
+        'username_exists' => l10n.authUsernameExists,
+        'invalid_current_password' => l10n.authCurrentPasswordInvalid,
+        'https_required' => l10n.authHttpsRequired,
+        'administrator_required' || 'origin_rejected' || 'csrf_rejected' => l10n.authAccessDenied,
+        _ => null,
+      };
+      if (message != null) return message;
+    } catch (_) { /* Existing validation errors are handled below. */ }
+
     try {
       final decoded = jsonDecode(body);
       if (decoded is Map<String, dynamic>) {
@@ -108,10 +135,165 @@ http.MediaType _imageContentType(String filename) {
   };
 }
 
-class ApiClient {
+class ApiClient extends ChangeNotifier {
   final SettingsProvider settings;
 
-  ApiClient(this.settings);
+  late final SessionClient _transport;
+  Map<String, dynamic>? currentUser;
+  int identityVersion = 0;
+  bool sessionChecked = false;
+  bool _identityBusy = false;
+  late String _server;
+
+  ApiClient(this.settings, {http.Client? client}) {
+    _transport = SessionClient(client ?? platform.createClient(), browser: kIsWeb);
+    _server = settings.serverUrl;
+    settings.addListener(_settingsChanged);
+  }
+
+  void _settingsChanged() {
+    if (_server != settings.serverUrl) {
+      _server = settings.serverUrl;
+      clearAuthentication();
+    }
+  }
+
+  void clearAuthentication() {
+    currentUser = null;
+    _transport.clear();
+    identityVersion++;
+    notifyListeners();
+  }
+
+  http.Response _check(http.Response response) {
+    if (response.statusCode == 401 && currentUser != null) clearAuthentication();
+    return _checked(response);
+  }
+
+  Future<T> _transition<T>(Future<T> Function() action) async {
+    if (_identityBusy) throw StateError('An identity transition is already running');
+    _identityBusy = true;
+    try { return await action(); }
+    finally { _identityBusy = false; }
+  }
+
+  Future<void> loadSession() => _transition(() async {
+    sessionChecked = true;
+    final generation = identityVersion;
+    final data = jsonDecode((await _get('/api/auth/session')).body) as Map<String, dynamic>;
+    if (generation != identityVersion) throw StaleSessionResponse();
+    currentUser = data['user'] as Map<String, dynamic>;
+    _transport.csrfToken = data['csrf_token'] as String;
+    identityVersion++;
+    _transport.invalidatePending();
+    notifyListeners();
+  });
+
+  Future<void> login(String username, String password) => _transition(() async {
+    // Invalidate data/probes from the previous identity before authenticating.
+    if (currentUser != null) {
+      currentUser = null;
+      identityVersion++;
+      notifyListeners();
+    }
+    _transport.invalidatePending();
+    final generation = identityVersion;
+    try {
+      final data = jsonDecode((await _post('/api/auth/login', {'username': username, 'password': password})).body) as Map<String, dynamic>;
+      if (generation != identityVersion) throw StaleSessionResponse();
+      sessionChecked = true;
+      currentUser = data['user'] as Map<String, dynamic>;
+      _transport.csrfToken = data['csrf_token'] as String;
+      identityVersion++;
+      _transport.invalidatePending();
+      notifyListeners();
+    } catch (_) {
+      if (generation == identityVersion) _transport.clear();
+      rethrow;
+    }
+  });
+
+  Future<void> logout({bool all = false}) => _transition(() async {
+    final uri = _uri(all ? '/api/auth/logout-all' : '/api/auth/logout');
+    final headers = _transport.sessionHeaders;
+    // Hide private UI and invalidate in-flight reads immediately, even offline.
+    clearAuthentication();
+    await _request(() => _transport.post(uri, headers: headers).timeout(_timeout));
+  });
+
+  Future<void> changePassword(String current, String next) async {
+    await _post('/api/auth/password', {'current_password': current, 'new_password': next});
+    clearAuthentication();
+  }
+
+  Future<List<Map<String, dynamic>>> users() async =>
+      (jsonDecode((await _get('/api/auth/users')).body) as List).cast<Map<String, dynamic>>();
+
+  Future<void> createUser(String name, String password, bool admin) async {
+    await _post('/api/auth/users', {'username': name, 'password': password, 'is_admin': admin});
+  }
+
+  Future<void> updateUser(int id, Map<String, dynamic> changes) async {
+    await _patch('/api/auth/users/$id', changes);
+    if (currentUser?['id'] == id) clearAuthentication();
+  }
+
+  Future<void> deleteUser(int id) async {
+    await _delete('/api/auth/users/$id');
+    if (currentUser?['id'] == id) clearAuthentication();
+  }
+
+  Future<Uint8List> download(Uri url) async {
+    final expected = Uri.base.resolveUri(_uri('/api/health'));
+    if (url.origin != expected.origin || url.userInfo.isNotEmpty) throw ArgumentError('Unexpected download origin');
+    return (await _request(() => _transport.get(url).timeout(_uploadTimeout))).bodyBytes;
+  }
+
+  Future<Uint8List> loadImage(String url) async {
+    final generation = identityVersion;
+    final uri = Uri.parse(resolveImageUrl(url));
+    final backend = Uri.base.resolveUri(_uri('/api/health'));
+    if (!['http', 'https'].contains(uri.scheme) || uri.userInfo.isNotEmpty || uri.fragment.isNotEmpty) {
+      throw ArgumentError('Unsafe image URL');
+    }
+    final private = uri.origin == backend.origin;
+    if (private && (!RegExp(r'^/uploads/[A-Za-z0-9][A-Za-z0-9_.-]*$').hasMatch(uri.path) || uri.query.isNotEmpty || uri.path.contains('..'))) {
+      throw ArgumentError('Unexpected private image path');
+    }
+    // Public images have their own non-credentialed client, and no redirect may
+    // turn an external URL into a private API/media request.
+    final publicClient = private ? null : http.Client();
+    try {
+      final request = http.Request('GET', uri)..followRedirects = false;
+      final response = await (private ? _transport : publicClient!).send(request).timeout(_timeout);
+      if (generation != identityVersion) throw StaleSessionResponse();
+      if (private) { _check(http.Response('', response.statusCode)); }
+      else { _checked(http.Response('', response.statusCode)); }
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(_timeout)) {
+        if (generation != identityVersion) throw StaleSessionResponse();
+        if (bytes.length + chunk.length > 10 * 1024 * 1024) throw ApiException(413, 'Image too large');
+        bytes.add(chunk);
+      }
+      if (generation != identityVersion) throw StaleSessionResponse();
+      return bytes.takeBytes();
+    } finally { publicClient?.close(); }
+  }
+
+  Future<List<Map<String, dynamic>>> integrationTokens() async =>
+    (jsonDecode((await _get('/api/auth/tokens')).body) as List).cast<Map<String, dynamic>>();
+
+  Future<Map<String, dynamic>> createIntegrationToken(String name, List<String> scopes, DateTime expiry) async =>
+    jsonDecode((await _post('/api/auth/tokens', {'name': name, 'scopes': scopes, 'expires_at': expiry.millisecondsSinceEpoch ~/ 1000})).body) as Map<String, dynamic>;
+
+  Future<void> revokeIntegrationToken(int id) async { await _delete('/api/auth/tokens/$id'); }
+
+  @override
+  void dispose() {
+    settings.removeListener(_settingsChanged);
+    _transport.close();
+    super.dispose();
+  }
 
   /// Applied to every request issued through [_get]/[_post]/[_patch]/[_delete]
   /// so a slow or wedged connection surfaces as a catchable [TimeoutException]
@@ -119,73 +301,56 @@ class ApiClient {
   /// (#233). [checkHealth] keeps its own shorter, self-contained timeout.
   static const Duration _timeout = Duration(seconds: 15);
 
-  /// Uploads are user-initiated transfers, not interactive requests: a backup
-  /// restore may be up to 500 MB (the backend's `_MAX_RESTORE_BYTES`) over
-  /// household WiFi to a Raspberry Pi, and the server-side validation and file
-  /// swap follow the upload. Under [_timeout] the client gave up while the
-  /// server went on to finish, reporting a *successful* restore as failed and
-  /// inviting a retry on top of an in-flight one (#335).
+  /// CSV imports and image uploads allow time for bounded user transfers.
   static const Duration _uploadTimeout = Duration(minutes: 10);
 
-  // Empty serverUrl means "relative to current origin" — correct for the
-  // web build served by the backend itself (direct or via HA Ingress, which
-  // forwards API paths the same way it forwards the HTML/JS). Native builds
-  // and local web dev (served from a different origin than uvicorn) need an
-  // explicit LAN/localhost URL configured once in Settings.
+  // An empty server URL uses the web app origin. Native apps and local
+  // development configure the backend URL in Settings.
   String get _baseUrl => settings.serverUrl;
 
   Uri _uri(String path, [Map<String, String>? query]) {
-    // path is written as '/api/...' at call sites for readability, but the
-    // leading slash must be dropped when there's no explicit baseUrl: a
-    // root-relative reference ("/api/...") resolves against the origin root
-    // and ignores <base href>'s path, which breaks HA Ingress (served under
-    // a dynamic per-session path prefix). A base-relative reference
-    // ("api/...", no leading slash) resolves against <base href> correctly
-    // in every mode: standalone, Ingress, and native/local-dev (explicit
-    // baseUrl, joined with a slash below).
+    // Join API paths to the configured backend or the web document base.
     final relativePath = path.startsWith('/') ? path.substring(1) : path;
     final full = _baseUrl.isEmpty ? relativePath : '$_baseUrl/$relativePath';
-    return Uri.parse(full).replace(queryParameters: query);
+    final uri = Uri.parse(full).replace(queryParameters: query);
+    final resolved = Uri.base.resolveUri(uri);
+    if (['http', 'https'].contains(resolved.scheme)) _transport.credentialOrigin = resolved.origin;
+    return uri;
   }
 
   // Shared request helpers (#233): every call site funnels through one of
   // these four instead of calling package:http directly, so the bounded
   // [_timeout] lives in exactly one place per verb rather than being
   // sprinkled across every call site.
-  Future<http.Response> _get(String path, [Map<String, String>? query]) async {
-    return _checked(await http.get(_uri(path, query)).timeout(_timeout));
+  Future<http.Response> _request(Future<http.Response> Function() send, {bool allowNotFound = false}) async {
+    final generation = identityVersion;
+    final response = await send();
+    if (generation != identityVersion) throw StaleSessionResponse();
+    if (allowNotFound && response.statusCode == 404) return response;
+    return _check(response);
   }
 
-  Future<http.Response> _post(String path, [Object? body]) async {
-    return _checked(
-      await http
-          .post(
-            _uri(path),
-            headers: body == null ? null : {'content-type': 'application/json'},
-            body: body == null ? null : jsonEncode(body),
-          )
-          .timeout(_timeout),
-    );
-  }
+  Future<http.Response> _get(String path, [Map<String, String>? query]) =>
+    _request(() => _transport.get(_uri(path, query)).timeout(_timeout));
 
-  Future<http.Response> _patch(String path, Object body) async {
-    return _checked(
-      await http
-          .patch(_uri(path), headers: {'content-type': 'application/json'}, body: jsonEncode(body))
-          .timeout(_timeout),
-    );
-  }
+  Future<http.Response> _post(String path, [Object? body]) => _request(() =>
+    _transport.post(_uri(path), headers: body == null ? null : {'content-type': 'application/json'},
+      body: body == null ? null : jsonEncode(body)).timeout(_timeout));
 
-  Future<http.Response> _delete(String path) async {
-    return _checked(await http.delete(_uri(path)).timeout(_timeout));
-  }
+  Future<http.Response> _patch(String path, Object body) => _request(() =>
+    _transport.patch(_uri(path), headers: {'content-type': 'application/json'}, body: jsonEncode(body)).timeout(_timeout));
+
+  Future<http.Response> _delete(String path) => _request(() => _transport.delete(_uri(path)).timeout(_timeout));
+
+  Future<http.Response> _multipart(http.MultipartRequest request) => _request(() async =>
+    http.Response.fromStream(await _transport.send(request).timeout(_uploadTimeout)));
 
   /// Returns the decoded /api/health body (includes "version"), or null if
   /// the server couldn't be reached — lets callers show which version is
   /// actually running instead of just a yes/no reachability check.
   Future<Map<String, dynamic>?> checkHealth() async {
     try {
-      final res = await http.get(_uri('/api/health')).timeout(const Duration(seconds: 5));
+      final res = await _request(() => _transport.get(_uri('/api/health')).timeout(const Duration(seconds: 5)));
       if (res.statusCode != 200) return null;
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -314,18 +479,19 @@ class ApiClient {
           contentType: _imageContentType(filename),
         ),
       );
-    final streamed = await request.send().timeout(_uploadTimeout);
-    final res = _checked(await http.Response.fromStream(streamed));
+    final res = await _multipart(request);
     return Product.fromJson(jsonDecode(res.body));
   }
 
   /// Resolves a possibly-relative `image_url` (a locally uploaded photo,
   /// e.g. "/uploads/3-ab12cd34.jpg") the same way [exportStockCsvUrl] et al.
   /// resolve API paths -- against an explicit server URL when configured, or
-  /// against the page's own location otherwise (so it keeps resolving
-  /// correctly under HA Ingress's dynamic per-session path prefix). Open
+  /// against the page's own location otherwise. Open
   /// Food Facts URLs are already absolute and pass through unchanged.
   String resolveImageUrl(String imageUrl) {
+    final absolute = Uri.parse(imageUrl);
+    if (absolute.hasScheme) return imageUrl;
+    if (imageUrl.startsWith('//')) throw ArgumentError('Network-path image URL');
     final uri = _uri(imageUrl);
     return (uri.hasScheme ? uri : Uri.base.resolveUri(uri)).toString();
   }
@@ -458,29 +624,11 @@ class ApiClient {
   /// reads it (no multipart parsing needed there) and is the simplest thing
   /// for `package:http` to send after reading a picked file as a string.
   Future<StockImportResult> importStockCsv(String csv) async {
-    final res = _checked(
-      await http
+    final res = await _request(() => _transport
           .post(_uri('/api/stock/import.csv'), headers: {'content-type': 'text/csv'}, body: csv)
           .timeout(_uploadTimeout),
     );
     return StockImportResult.fromJson(jsonDecode(res.body));
-  }
-
-  /// Same approach as [exportStockCsvUrl] -- downloaded by opening the URL
-  /// directly (server sets Content-Disposition) rather than fetched here.
-  Uri backupDownloadUrl() {
-    final uri = _uri('/api/backup');
-    return uri.hasScheme ? uri : Uri.base.resolveUri(uri);
-  }
-
-  /// Uploads a backup file to replace the live database. Sent as multipart
-  /// (unlike [importStockCsv]'s plain body) because the backend reads it via
-  /// FastAPI's UploadFile, and the payload is binary, not text.
-  Future<void> restoreBackup(List<int> bytes, String filename) async {
-    final request = http.MultipartRequest('POST', _uri('/api/backup/restore'))
-      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final streamed = await request.send().timeout(_uploadTimeout);
-    _checked(await http.Response.fromStream(streamed));
   }
 
   Future<AppSettingsData> getSettings() async {
@@ -550,11 +698,11 @@ class ApiClient {
     // Deliberately bypasses [_get]: a 404 here is a genuine "no such
     // barcode" answer to act on, not a failure to throw for. Every other
     // non-2xx still becomes an [ApiException] via [_checked] below.
-    final res = await http.get(_uri('/api/barcode/$code')).timeout(_timeout);
+    final res = await _request(() => _transport.get(_uri('/api/barcode/${Uri.encodeComponent(code)}')).timeout(_timeout), allowNotFound: true);
     if (res.statusCode == 404) {
       return BarcodeLookupResult(source: 'none');
     }
-    _checked(res);
+    _check(res);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final source = body['source'] as String;
     if (source == 'local') {

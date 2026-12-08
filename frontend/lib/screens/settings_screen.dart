@@ -11,9 +11,10 @@ import '../models/models.dart';
 import '../state/scan_queue.dart';
 import '../state/settings_provider.dart';
 import '../state/stock_provider.dart';
-import '../util/open_url.dart';
+import '../util/save_download.dart';
 import '../util/secure_context.dart';
 import 'categories_screen.dart';
+import 'account_screen.dart';
 import 'locations_screen.dart';
 import 'pending_scans_screen.dart';
 import 'products_screen.dart';
@@ -133,7 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final url = context.read<ApiClient>().exportStockCsvUrl();
     try {
-      await openInBrowser(url.toString());
+      await saveDownload(await context.read<ApiClient>().download(url), 'stock.csv');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -188,64 +189,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(l10n.couldNotImport('$e'))));
-      }
-    }
-  }
-
-  Future<void> _downloadBackup() async {
-    final l10n = AppLocalizations.of(context)!;
-    final url = context.read<ApiClient>().backupDownloadUrl();
-    try {
-      await openInBrowser(url.toString());
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.couldNotExport('$e'))));
-      }
-    }
-  }
-
-  Future<void> _restoreBackup() async {
-    // .zip is what the backend hands out now (db + product photos, #325);
-    // .db stays selectable so older backups can still be restored.
-    const typeGroup = XTypeGroup(label: 'backup', extensions: ['zip', 'db']);
-    final file = await openFile(acceptedTypeGroups: [typeGroup]);
-    if (file == null || !mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.restoreBackupConfirmTitle),
-        content: Text(l10n.restoreBackupConfirmBody),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancelButton)),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.restoreBackupButton),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final api = context.read<ApiClient>();
-    final stock = context.read<StockProvider>();
-    try {
-      final bytes = await file.readAsBytes();
-      await _withUploadProgress(() => api.restoreBackup(bytes, file.name));
-      if (!mounted) return;
-      // The restore just swapped the entire database out from under every
-      // provider -- reload rather than trust anything already in memory.
-      await stock.refresh();
-      await stock.loadSettings();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.restoreBackupSuccess)));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.couldNotRestore('$e'))));
       }
     }
   }
@@ -338,6 +281,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (context.read<ApiClient>().currentUser != null)
+                ListTile(leading: const Icon(Icons.account_circle), title: Text(l10n.authAccount),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AccountScreen()))),
               _section(context, l10n.settingsConnectionSection, [
                 Text(l10n.serverUrlDescription),
                 const SizedBox(height: 12),
@@ -488,33 +434,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: _importStockCsv,
                 ),
               ]),
-              _section(context, l10n.settingsBackupSection, [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.save_alt_outlined),
-                  title: Text(l10n.downloadBackupTitle),
-                  subtitle: Text(l10n.downloadBackupSubtitle),
-                  onTap: _downloadBackup,
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.settings_backup_restore_outlined),
-                  title: Text(l10n.restoreBackupTitle),
-                  subtitle: Text(l10n.restoreBackupSubtitle),
-                  onTap: _restoreBackup,
-                ),
-              ]),
               if (kIsWeb) ...[
                 Text(l10n.pairDeviceHint),
                 const SizedBox(height: 12),
                 Center(
                   child: QrImageView(
-                    // Always port 8099, regardless of how this page itself was
-                    // reached — matters when this loads through HA Ingress
-                    // (a dynamic, session-bound proxy path another device can't
-                    // use), where the pairable address is still the add-on's
-                    // own direct LAN port (see vorrat/DOCS.md).
-                    data: '${Uri.base.scheme}://${Uri.base.host}:8099',
+                    // Pair with the reachable server, including proxy scheme/port.
+                    data: settings.serverUrl.isNotEmpty
+                        ? settings.serverUrl
+                        : Uri.base.origin,
                     size: 220,
                   ),
                 ),

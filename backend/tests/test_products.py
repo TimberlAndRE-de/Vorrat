@@ -1,3 +1,4 @@
+from test_product_barcodes_and_image import PNG_BYTES
 import socket
 
 from sqlalchemy import event
@@ -117,7 +118,7 @@ def test_update_product_cleans_up_previously_uploaded_image_when_replaced(client
     product = client.post("/api/products", json={"name": "Milk"}).json()
     upload = client.post(
         f"/api/products/{product['id']}/image",
-        files={"file": ("photo.png", b"\x89PNG\r\n\x1a\n" + b"0" * 16, "image/png")},
+        files={"file": ("photo.png", PNG_BYTES, "image/png")},
     )
     old_url = upload.json()["image_url"]
     assert old_url.startswith("/uploads/")
@@ -164,11 +165,11 @@ def test_cache_remote_image_aborts_without_buffering_past_the_size_cap(monkeypat
     # check (that has its own tests below) -- skip host resolution so a
     # sandboxed/offline test run doesn't hinge on how "example.invalid"
     # happens to resolve (or fail to).
-    monkeypatch.setattr(products_router, "_assert_public_host", lambda url: None)
+    monkeypatch.setattr(products_router, "_assert_public_host", lambda url: "1.1.1.1")
     oversized_chunk = b"x" * (products_router._MAX_IMAGE_BYTES + 1)
     monkeypatch.setattr(
-        products_router.httpx,
-        "stream",
+        products_router,
+        "_stream_remote",
         lambda *args, **kwargs: _FakeStreamResponse("image/png", [oversized_chunk]),
     )
 
@@ -186,7 +187,7 @@ def test_cache_remote_image_rejects_loopback_ip_literal(monkeypatch, tmp_path):
     from app.routers import products as products_router
 
     monkeypatch.setattr(products_router, "UPLOADS_DIR", tmp_path)
-    monkeypatch.setattr(products_router.httpx, "stream", _stream_never_called)
+    monkeypatch.setattr(products_router, "_stream_remote", _stream_never_called)
 
     result = products_router._cache_remote_image("http://127.0.0.1/secret.png", product_id=1)
 
@@ -198,7 +199,7 @@ def test_cache_remote_image_rejects_link_local_metadata_ip_literal(monkeypatch, 
     from app.routers import products as products_router
 
     monkeypatch.setattr(products_router, "UPLOADS_DIR", tmp_path)
-    monkeypatch.setattr(products_router.httpx, "stream", _stream_never_called)
+    monkeypatch.setattr(products_router, "_stream_remote", _stream_never_called)
 
     result = products_router._cache_remote_image(
         "http://169.254.169.254/latest/meta-data/", product_id=1
@@ -212,7 +213,7 @@ def test_cache_remote_image_rejects_private_rfc1918_ip_literal(monkeypatch, tmp_
     from app.routers import products as products_router
 
     monkeypatch.setattr(products_router, "UPLOADS_DIR", tmp_path)
-    monkeypatch.setattr(products_router.httpx, "stream", _stream_never_called)
+    monkeypatch.setattr(products_router, "_stream_remote", _stream_never_called)
 
     result = products_router._cache_remote_image("http://10.1.2.3/nas-admin.png", product_id=1)
 
@@ -245,7 +246,7 @@ def test_cache_remote_image_rejects_redirect_to_a_private_ip(monkeypatch, tmp_pa
             )
         raise AssertionError("must not follow a redirect to a private-resolving host")
 
-    monkeypatch.setattr(products_router.httpx, "stream", fake_stream)
+    monkeypatch.setattr(products_router, "_stream_remote", fake_stream)
 
     result = products_router._cache_remote_image(
         "http://safe.example.invalid/photo.jpg", product_id=1
@@ -268,9 +269,9 @@ def test_cache_remote_image_still_caches_a_normal_public_image(monkeypatch, tmp_
         lambda host, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("1.1.1.1", 0))],
     )
     monkeypatch.setattr(
-        products_router.httpx,
-        "stream",
-        lambda *args, **kwargs: _FakeStreamResponse("image/png", [b"\x89PNG\r\n\x1a\n" + b"0" * 16]),
+        products_router,
+        "_stream_remote",
+        lambda *args, **kwargs: _FakeStreamResponse("image/png", [PNG_BYTES]),
     )
 
     result = products_router._cache_remote_image("https://cdn.example.invalid/photo.png", product_id=1)

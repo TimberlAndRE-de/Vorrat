@@ -53,7 +53,7 @@ class FakeApiClient extends ApiClient {
 Widget _wrap(ApiClient api, SettingsProvider settings, {String? barcode}) => MultiProvider(
       providers: [
         ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-        Provider<ApiClient>.value(value: api),
+        ChangeNotifierProvider<ApiClient>.value(value: api),
         ChangeNotifierProvider<StockProvider>(create: (_) => StockProvider(api)),
       ],
       child: MaterialApp(

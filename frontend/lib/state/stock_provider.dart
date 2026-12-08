@@ -50,7 +50,8 @@ const _statusSeverity = {'expired': 0, 'expiring_soon': 1, 'ok': 2};
 class StockProvider extends ChangeNotifier {
   final ApiClient api;
 
-  StockProvider(this.api);
+  final int identityVersion;
+  StockProvider(this.api) : identityVersion = api.identityVersion;
 
   List<StockItem> items = [];
 
@@ -89,6 +90,18 @@ class StockProvider extends ChangeNotifier {
   // results. Each refresh() call claims the next generation and only applies
   // its outcome if it's still the most recent one in flight.
   int _refreshGeneration = 0;
+  bool _disposed = false;
+  bool get _currentIdentity => !_disposed && api.identityVersion == identityVersion;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _refreshGeneration++;
+    items = [];
+    allItems = [];
+    super.dispose();
+  }
+
 
   /// [items] narrowed by [statusFilter] (if set) and sorted client-side --
   /// the list is already fully fetched, and re-querying the API just to
@@ -218,8 +231,10 @@ class StockProvider extends ChangeNotifier {
   }
 
   Future<void> loadSettings() async {
+    if (!_currentIdentity) return;
     try {
       final settings = await api.getSettings();
+      if (!_currentIdentity) return;
       expiringSoonDays = settings.expiringSoonDays;
       currency = settings.currency;
       notifyListeners();
@@ -231,6 +246,7 @@ class StockProvider extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    if (!_currentIdentity) return;
     final generation = ++_refreshGeneration;
     loading = true;
     error = null;
@@ -255,14 +271,14 @@ class StockProvider extends ChangeNotifier {
       final results = await Future.wait([filteredFuture, allFuture]);
       // A newer refresh() has since started; let its own result win instead
       // of overwriting it with this now-stale response.
-      if (generation != _refreshGeneration) return;
+      if (!_currentIdentity || generation != _refreshGeneration) return;
       items = results[0];
       allItems = results[1];
     } catch (e) {
-      if (generation != _refreshGeneration) return;
+      if (!_currentIdentity || generation != _refreshGeneration) return;
       error = '$e';
     } finally {
-      if (generation == _refreshGeneration) {
+      if (_currentIdentity && generation == _refreshGeneration) {
         loading = false;
         notifyListeners();
       }

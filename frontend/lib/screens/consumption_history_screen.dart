@@ -6,14 +6,14 @@ import '../l10n/app_localizations.dart';
 import '../models/models.dart';
 import '../state/stock_provider.dart';
 import '../util/format.dart';
-import '../util/open_url.dart';
+import '../util/save_download.dart';
 import '../util/status.dart';
 import '../widgets/empty_state.dart';
 
 /// What left stock and why (#322). The backend has had the log, its filters
 /// and a CSV export all along; until now the only way to read it was to
 /// export a spreadsheet and open it somewhere else -- not a workflow on a
-/// phone or in an Ingress webview.
+/// phone or in a browser.
 class ConsumptionHistoryScreen extends StatefulWidget {
   const ConsumptionHistoryScreen({super.key});
 
@@ -65,7 +65,7 @@ class _ConsumptionHistoryScreenState extends State<ConsumptionHistoryScreen> {
     final l10n = AppLocalizations.of(context)!;
     final url = context.read<ApiClient>().exportConsumptionLogCsvUrl();
     try {
-      await openInBrowser(url.toString());
+      await saveDownload(await context.read<ApiClient>().download(url), 'consumption.csv');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(

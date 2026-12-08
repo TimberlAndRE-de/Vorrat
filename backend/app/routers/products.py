@@ -1,10 +1,14 @@
 import ipaddress
 import socket
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
+from fastapi.concurrency import run_in_threadpool
+from app.media import validate_image
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -62,8 +66,8 @@ def _assert_public_host(url: str) -> None:
     accept both Open Food Facts' CDN and arbitrary pasted external URLs, see
     _delete_local_upload's comment), so without this a pasted/OFF-relayed URL
     could point this server's own outbound fetch at localhost, a LAN device,
-    or a link-local metadata endpoint -- and since v1 has no auth and CORS is
-    wide open, that's reachable via CSRF from any website.
+    or a link-local metadata endpoint. The TCP connection is pinned to the
+    checked address so a second DNS lookup cannot rebind the request.
 
     Checks the *resolved* IP, never just the hostname string, so a DNS name
     that resolves to an internal address (DNS rebinding) is caught the same
@@ -71,7 +75,10 @@ def _assert_public_host(url: str) -> None:
     again after every redirect hop, not just the initial URL -- otherwise
     httpx's follow_redirects would let a first hop to an innocuous public
     host redirect on to an internal target and bypass this entirely."""
-    host = urlparse(url).hostname
+    parsed = urlparse(url)
+    host = parsed.hostname
+    if parsed.scheme not in {"http", "https"} or parsed.username is not None or parsed.password is not None:
+        raise _UnsafeRedirectTargetError("Unsupported URL or credentials")
     if not host:
         raise _UnsafeRedirectTargetError(f"URL has no host: {url}")
     try:
@@ -80,8 +87,33 @@ def _assert_public_host(url: str) -> None:
         raise _UnsafeRedirectTargetError(f"DNS resolution failed for host: {host}") from exc
     for *_rest, sockaddr in resolved:
         ip = ipaddress.ip_address(sockaddr[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
+        ip = ip.ipv4_mapped if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped else ip
+        if not ip.is_global or ip.is_multicast:
             raise _UnsafeRedirectTargetError(f"{host} resolves to a non-public address: {ip}")
+
+    if not resolved:
+        raise _UnsafeRedirectTargetError("No resolved addresses")
+    return resolved[0][-1][0]
+
+
+@contextmanager
+def _stream_remote(url, address):
+    parsed = urlparse(url)
+    host = parsed.hostname.encode("idna").decode()
+    port = parsed.port
+    authority = f"[{address}]" if ":" in address else address
+    if port:
+        authority += f":{port}"
+    target = urlunparse((parsed.scheme, authority, parsed.path or "/", parsed.params, parsed.query, ""))
+    original_authority = f"[{host}]" if ":" in host else host
+    if port:
+        original_authority += f":{port}"
+    # Pin the TCP target to the checked IP, but verify HTTPS against the
+    # original hostname. Environment proxies/netrc/cookies are never used.
+    with httpx.Client(timeout=5.0, trust_env=False, follow_redirects=False) as client:
+        with client.stream("GET", target, headers={"Host": original_authority},
+                           extensions={"sni_hostname": host}) as response:
+            yield response
 
 
 @router.get("", response_model=list[ProductRead])
@@ -169,13 +201,16 @@ def _cache_remote_image(url: str, product_id: int) -> str | None:
     try:
         current_url = url
         for _ in range(_MAX_REDIRECTS + 1):
-            _assert_public_host(current_url)
-            with httpx.stream("GET", current_url, timeout=5.0, follow_redirects=False) as response:
+            address = _assert_public_host(current_url)
+            with _stream_remote(current_url, address) as response:
                 if response.is_redirect:
                     location = response.headers.get("location")
                     if not location:
                         return None
-                    current_url = urljoin(current_url, location)
+                    next_url = urljoin(current_url, location)
+                    if urlparse(current_url).scheme == "https" and urlparse(next_url).scheme != "https":
+                        return None
+                    current_url = next_url
                     continue
                 response.raise_for_status()
                 content_type = response.headers.get("content-type", "").split(";")[0].strip()
@@ -187,12 +222,13 @@ def _cache_remote_image(url: str, product_id: int) -> str | None:
                     content += chunk
                     if len(content) > _MAX_IMAGE_BYTES:
                         return None
+            validate_image(bytes(content), content_type)
             break
         else:
             # Exhausted _MAX_REDIRECTS hops without reaching a non-redirect
             # response -- treat like any other malformed/misbehaving host.
             return None
-    except (httpx.HTTPError, _UnsafeRedirectTargetError):
+    except (httpx.HTTPError, _UnsafeRedirectTargetError, ValueError, HTTPException):
         return None
     filename = f"{product_id}-{uuid.uuid4().hex[:12]}{ext}"
     (UPLOADS_DIR / filename).write_bytes(content)
@@ -200,7 +236,7 @@ def _cache_remote_image(url: str, product_id: int) -> str | None:
 
 
 def _is_external_url(url: str | None) -> bool:
-    return bool(url) and url.startswith(("http://", "https://"))
+    return bool(url) and urlparse(url).scheme.lower() in {"http", "https"}
 
 
 def _delete_local_upload(url: str | None) -> None:
@@ -286,11 +322,13 @@ async def upload_product_image(
     ext = _ALLOWED_IMAGE_TYPES.get(file.content_type)
     if ext is None:
         raise HTTPException(415, "Unsupported image type")
-    contents = await file.read()
-    if not contents:
-        raise HTTPException(422, "Empty file")
-    if len(contents) > _MAX_IMAGE_BYTES:
-        raise HTTPException(413, "Image too large")
+    chunks = bytearray()
+    while chunk := await file.read(65536):
+        chunks.extend(chunk)
+        if len(chunks) > _MAX_IMAGE_BYTES:
+            raise HTTPException(413, "Image too large")
+    contents = bytes(chunks)
+    await run_in_threadpool(validate_image, contents, file.content_type)
     filename = f"{product_id}-{uuid.uuid4().hex[:12]}{ext}"
     (UPLOADS_DIR / filename).write_bytes(contents)
     # A previous upload for this product, if any, is now unreferenced --
@@ -299,10 +337,7 @@ async def upload_product_image(
     # pasted external image_url), and only after the new file is safely
     # written.
     old_url = product.image_url
-    # Leading slash to match how every other path elsewhere in this codebase
-    # is written (e.g. ApiClient._uri's '/api/...' call sites) -- the
-    # frontend's own base-relative resolution strips it before use, the same
-    # way it does for API paths, so this stays correct under HA Ingress.
+    # Store a URL path; the client resolves it against the configured server.
     product.image_url = f"/uploads/{filename}"
     db.commit()
     _delete_local_upload(old_url)

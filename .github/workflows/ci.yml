@@ -4,7 +4,19 @@ on:
   push:
     branches:
       - main
+      - develop
   pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
 
 jobs:
   frontend:
@@ -14,10 +26,15 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
+          flutter-version: '3.44.0'
+      - name: Verify Flutter SDK matches the production build
+        run: |
+          expected=$(sed -n 's/^FROM ghcr.io\/cirruslabs\/flutter:\([^@]*\)@.*/\1/p' vorrat/Dockerfile)
+          flutter --version --machine | python3 -c 'import json, sys; actual = json.load(sys.stdin)["frameworkVersion"]; assert actual == sys.argv[1], (actual, sys.argv[1])' "$expected"
       - working-directory: frontend
         run: flutter pub get
       - working-directory: frontend
-        run: flutter analyze
+        run: flutter analyze --fatal-infos --fatal-warnings
       - working-directory: frontend
         run: flutter test
       - working-directory: frontend
@@ -28,10 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
-      # Rejects a PR (including the release-please PR) whose backend/uv.lock
-      # has drifted from backend/pyproject.toml -- e.g. a version bump that
-      # landed without a re-lock. See #164: this used to only be caught (and
-      # fixed) *after* a release was already tagged.
+      # Reject dependency or version changes without a matching lockfile.
       - working-directory: backend
         run: uv lock --check
       - working-directory: backend
@@ -40,19 +54,17 @@ jobs:
         run: uv run python -c "import app.main"
       - working-directory: backend
         run: uv run pytest
-      # release-please's extra-files config keeps these four version strings
-      # in lockstep within a single release-PR commit, but nothing enforces
-      # that the extra-files config itself stays correct -- so double-check
-      # explicitly that a release is never cut with them out of sync.
-      - name: Verify backend, lock, Flutter, and add-on versions match
+      # Application versions must stay aligned even while publishing is paused.
+      - name: Verify backend, lock, and Flutter versions match
         run: |
           backend=$(grep -m1 '^version = ' backend/pyproject.toml | cut -d'"' -f2)
           lock=$(grep -A1 '^name = "vorrat-backend"' backend/uv.lock | grep '^version' | cut -d'"' -f2)
           pubspec=$(grep -m1 '^version:' frontend/pubspec.yaml | awk '{print $2}')
-          addon=$(grep -m1 '^version:' vorrat/config.yaml | tr -d '"' | awk '{print $2}')
-          echo "backend=$backend lock=$lock pubspec=$pubspec addon=$addon"
-          if [ "$backend" != "$lock" ] || [ "$backend" != "$pubspec" ] || [ "$backend" != "$addon" ]; then
-            echo "::error::Version mismatch across release files (backend=$backend lock=$lock pubspec=$pubspec addon=$addon)"
+          source=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' backend/app/__init__.py)
+          docker=$(sed -n 's/^ARG APP_VERSION=//p' vorrat/Dockerfile)
+          echo "backend=$backend lock=$lock pubspec=$pubspec source=$source docker=$docker"
+          if [ "$backend" != "$lock" ] || [ "$backend" != "$pubspec" ] || [ "$backend" != "$source" ] || [ "$backend" != "$docker" ]; then
+            echo "::error::Version mismatch across release files (backend=$backend lock=$lock pubspec=$pubspec)"
             exit 1
           fi
 
@@ -61,7 +73,24 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
-      - run: docker build -f vorrat/Dockerfile -t vorrat .
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - name: Build once as linux/amd64 Docker-format archive
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: sh backend/scripts/build_verified_image.sh
+      - name: Lint GitHub Actions workflows
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: Validate release policy, Compose and image metadata
+        run: |
+          python3 -m unittest discover -s scripts/tests -v
+          VORRAT_IMAGE=ghcr.io/timberlandre-de/vorrat@sha256:$(printf 'a%.0s' {1..64}) VORRAT_EXISTING_VOLUME=verified-placeholder VORRAT_PUBLIC_HOST=inventory.example.com VORRAT_TRUSTED_PROXIES='["192.0.2.10/32"]' docker compose -f deploy/compose.production.example.yml config --format json > production-compose.json
+          python3 backend/scripts/check_production_compose.py production-compose.json
+
+
+      - name: Verify Docker schema2 and digest promotion in local registry
+        run: uv run --project backend --frozen python backend/scripts/registry_smoke_test.py
 
       - name: Verify image dependencies match backend/uv.lock
         run: uv run backend/scripts/check_image_deps.py vorrat
@@ -72,28 +101,19 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
-          # tempio is bashio's Go templating binary, bundled by the upstream
-          # ghcr.io/home-assistant/base image itself (not something vorrat's
-          # Dockerfile installs or can independently patch/upgrade). Its
-          # findings are all in golang.org/x/crypto/ssh, an SSH *client*
-          # library — vorrat's container never invokes tempio's SSH code
-          # path, so these findings aren't reachable through anything this
-          # image actually does. Everything else in the image (our own
-          # Python deps, Alpine packages) stays fully scanned.
-          skip-files: /usr/bin/tempio
 
       # Run the actual production image the way README.md's "Running standalone via
       # Docker" section documents (-v ...:/data — the run script's `alembic upgrade
       # head` fails without it, since SQLite can't create the missing /data dir on
       # its own). This is a fresh named volume every run, so alembic upgrade head
       # runs against a fresh SQLite db from scratch every time — see
-      # vorrat/rootfs/etc/services.d/vorrat/run, which runs it before starting uvicorn.
+      # vorrat/entrypoint.sh, which runs it before starting uvicorn.
       - name: Start container
-        run: docker run -d --name vorrat -p 8099:8099 -v vorrat-data:/data vorrat
+        run: docker run -d --name vorrat -e AUTH_COOKIE_SECURE=false -p 8099:8099 -v vorrat-data:/data vorrat
 
       - name: Wait for readiness
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -sf http://localhost:8099/api/health > /dev/null; then
               echo "backend is up"
               exit 0
@@ -104,8 +124,16 @@ jobs:
           docker logs vorrat
           exit 1
 
-      # No X-Ingress-Path header here (standalone container, no HA supervisor in
-      # front of it) -- main.py's "/" route falls back to base href "/".
+      - name: Verify container healthcheck
+        run: |
+          for _ in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' vorrat)
+            if [ "$status" = healthy ]; then exit 0; fi
+            if [ "$status" = unhealthy ]; then exit 1; fi
+            sleep 1
+          done
+          exit 1
+
       - name: Verify /api/health and the Flutter root document
         run: |
           curl -sf http://localhost:8099/api/health | grep -q '"status": *"ok"'
@@ -113,8 +141,57 @@ jobs:
 
       - name: Run smoke test suite
         working-directory: backend
-        run: BASE=http://localhost:8099 ./scripts/smoke_test.sh
+        run: |
+          password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+          echo "::add-mask::$password"
+          printf '%s\n' ci-admin "$password" "$password" | docker exec -i vorrat python -m app.auth_admin
+          SMOKE_USERNAME=ci-admin SMOKE_PASSWORD="$password" BASE=http://localhost:8099 ./scripts/smoke_test.sh
+
+      - name: Verify existing data survives container startup
+        run: |
+          docker run --rm --entrypoint sh -v vorrat-upgrade-data:/data vorrat -c \
+            'alembic upgrade head && python -m scripts.runtime_fixture seed /data'
+          docker run -d --name vorrat-upgrade -v vorrat-upgrade-data:/data vorrat
+          for _ in $(seq 1 30); do
+            if docker exec vorrat-upgrade python -c 'import urllib.request; urllib.request.urlopen("http://localhost:8099/api/health", timeout=2)' > /dev/null 2>&1; then
+              docker exec vorrat-upgrade python -m scripts.runtime_fixture check /data
+              docker stop -t 10 vorrat-upgrade
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs vorrat-upgrade
+          exit 1
+
+      - name: Verify cold external volume capture and offline recovery
+        working-directory: backend
+        run: uv run python scripts/external_recovery_test.py vorrat
+
+      - name: Verify real HTTPS reverse proxy and integration-token boundary
+        working-directory: backend
+        run: uv run python scripts/proxy_smoke_test.py vorrat
+
+      - name: Retain the fully verified release artifact
+        if: inputs.release_version != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release-image
+          path: |
+            verified-image.tar
+            verified-image.tar.sha256
+            verified-image.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
       - name: Container logs
         if: always()
-        run: docker logs vorrat
+        run: |
+          if docker container inspect vorrat > /dev/null 2>&1; then
+            docker logs vorrat
+          else
+            echo "Container was not created; see the preceding build and scan steps."
+          fi
+          if docker container inspect vorrat-upgrade > /dev/null 2>&1; then
+            docker logs vorrat-upgrade
+          fi

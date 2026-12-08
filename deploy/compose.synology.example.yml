@@ -1,0 +1,18 @@
+# Isolated REVIEW installation, compatible with legacy docker-compose 1.x.
+# Read docs/secure-api.md first; this is not production/public-access approval.
+version: '2.4'
+services:
+  vorrat:
+    image: vorrat:secure-api-review
+    ports:
+      - '127.0.0.1:18099:8099'
+    environment:
+      TRUSTED_HOSTS: '["${VORRAT_PUBLIC_HOST:?Set VORRAT_PUBLIC_HOST}","localhost","127.0.0.1"]'
+      PUBLIC_ORIGIN: 'https://${VORRAT_PUBLIC_HOST}'
+      TRUSTED_PROXY_IPS: '${VORRAT_TRUSTED_PROXIES:-[]}'
+      AUTH_COOKIE_SECURE: 'true'
+    volumes:
+      - review-data:/data
+    restart: 'no'
+volumes:
+  review-data:

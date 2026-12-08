@@ -35,7 +35,7 @@ class FakeApiClient extends ApiClient {
 }
 
 Widget _wrap(ApiClient api, Widget child) => MultiProvider(
-      providers: [Provider<ApiClient>.value(value: api)],
+      providers: [ChangeNotifierProvider<ApiClient>.value(value: api)],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
