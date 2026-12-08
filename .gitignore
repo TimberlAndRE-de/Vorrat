@@ -22,3 +22,8 @@ frontend/.packages
 # General
 .DS_Store
 data/
+
+# Generated CI/release artifacts; never build context or source
+verified-image.*
+published-digests.json
+production-compose.json

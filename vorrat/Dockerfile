@@ -11,7 +11,7 @@ FROM ghcr.io/astral-sh/uv:0.11.28@sha256:0f36cb9361a3346885ca3677e3767016687b5a1
 # on the *same* Alpine image as the runtime stage below so the venv's
 # compiled extensions (pydantic-core, uvloop, ...) are ABI-compatible when
 # copied across.
-FROM alpine:3.23 AS backend-builder
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS backend-builder
 RUN apk add --no-cache python3
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /app
@@ -23,7 +23,7 @@ COPY backend/pyproject.toml backend/uv.lock /app/
 # package.
 RUN uv sync --frozen --no-install-project --no-dev
 
-FROM alpine:3.23 AS runtime
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runtime
 
 # Upgrade first so patched Alpine packages (e.g. libssl3, libcurl security
 # fixes released after this base tag) land in the final image instead
@@ -44,9 +44,15 @@ RUN mkdir -p /data
 COPY vorrat/entrypoint.sh /usr/local/bin/vorrat-entrypoint
 RUN chmod +x /usr/local/bin/vorrat-entrypoint
 EXPOSE 8099
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8099/api/health',timeout=3))['status']=='ok'"
+ARG APP_VERSION=1.2.0
+ARG VCS_REF=unknown
 ENTRYPOINT ["/usr/local/bin/vorrat-entrypoint"]
 
 LABEL \
+    org.opencontainers.image.version="$APP_VERSION" \
+    org.opencontainers.image.revision="$VCS_REF" \
     org.opencontainers.image.title="Vorrat" \
     org.opencontainers.image.description="Self-hosted grocery & stock management" \
     org.opencontainers.image.source="https://github.com/TimberlAndRE-de/Vorrat" \

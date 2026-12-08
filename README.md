@@ -5,14 +5,15 @@ SQLAlchemy, SQLite, Alembic and uv. Android, iOS and web clients share one API.
 
 ## Development status and security
 
-The independent v1.3.0 release is under development; it is not released or
-production-ready. Authentication and administrator-managed household accounts are integrated;
-scoped integration tokens and API/media/proxy hardening are implemented on the
-issue #2 review branch. Public
-exposure remains unsupported until the secure API review, actual platform acceptance and external backup/recovery acceptance
-under issue #3 are independently verified. Use a trusted private
-network, firewall or VPN. HTTPS is required by default, including for sign-in.
-Container publishing is pending issue #5; build locally for now.
+The independent v1.3.0 release is prepared but **not published or deployed**.
+Authentication, user administration, scoped tokens, API/media/proxy security and
+external backup support are integrated. The approved-release pipeline and
+image-based production example are documented in
+[release and deployment](docs/release-deployment.md). Application version remains
+1.2.0 until a separately approved release step. Physical Synology/Docker 20.10.3,
+proxy, migration and Dockhand/Restic/Garage acceptance remain pending; public
+exposure is not authorized by code/CI review. Build privately for review until an
+approved GHCR digest exists. HTTPS is required by default.
 
 See [authentication architecture and setup](docs/authentication.md) for first-use
 setup and account/session behavior, and [secure API/integrations](docs/secure-api.md)

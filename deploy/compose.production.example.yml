@@ -1,0 +1,29 @@
+# Future approved release only; never points at an implicitly created volume.
+# Read docs/release-deployment.md before using this example.
+version: '2.4'
+services:
+  vorrat:
+    image: '${VORRAT_IMAGE:?Set the approved ghcr.io/timberlandre-de/vorrat digest reference}'
+    ports:
+      - '127.0.0.1:8099:8099'
+    restart: 'no'
+    environment:
+      DATABASE_URL: 'sqlite:////data/vorrat.db'
+      AUTH_DATABASE_URL: 'sqlite:////data/auth.db'
+      UPLOADS_DIR: '/data/uploads'
+      AUTH_COOKIE_SECURE: 'true'
+      TRUSTED_HOSTS: '["${VORRAT_PUBLIC_HOST:?Set the HTTPS hostname}","localhost","127.0.0.1"]'
+      PUBLIC_ORIGIN: 'https://${VORRAT_PUBLIC_HOST}'
+      TRUSTED_PROXY_IPS: '${VORRAT_TRUSTED_PROXIES:?Set verified literal proxy IPs/CIDRs as JSON; no wildcard}'
+    volumes:
+      - existing-data:/data
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8099/api/health',timeout=3))['status']=='ok'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+volumes:
+  existing-data:
+    external: true
+    name: '${VORRAT_EXISTING_VOLUME:?Set the verified ACTUAL Docker volume name}'
