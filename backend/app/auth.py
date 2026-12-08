@@ -84,7 +84,18 @@ def initialize() -> None:
     path.chmod(0o600)
     with auth_engine.connect() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
+        # v1 was the unversioned identity store in issue #1. v2 adds tokens
+        # without touching users, sessions or inventory. Fail before any DDL
+        # when opened by an older application against a future schema.
+        from app import integrations  # noqa: F401 (register identity v2 tables)
+        from sqlalchemy import inspect
+        versioned = inspect(connection).has_table("auth_schema_version")
+        version = connection.exec_driver_sql("SELECT version FROM auth_schema_version WHERE id=1").scalar() if versioned else 1
+        if version not in {1, 2}:
+            raise RuntimeError("Unsupported identity schema version")
         AuthBase.metadata.create_all(connection)
+        connection.exec_driver_sql("CREATE TABLE IF NOT EXISTS auth_schema_version (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)")
+        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 2) ON CONFLICT(id) DO UPDATE SET version=2")
         connection.commit()
 
 
@@ -148,7 +159,7 @@ def throttle(identity: str, address: str) -> None:
 
 def check_origin(request: Request) -> None:
     origin = request.headers.get("origin")
-    allowed = {str(request.base_url).rstrip("/"), *settings.auth_allowed_origins}
+    allowed = {settings.public_origin or str(request.base_url).rstrip("/"), *settings.auth_allowed_origins}
     if origin is not None and origin not in allowed:
         raise HTTPException(403, "origin_rejected")
     if request.headers.get("sec-fetch-site") == "cross-site" and origin not in settings.auth_allowed_origins:
@@ -162,6 +173,8 @@ def authenticate(request: Request) -> dict:
     raw = request.cookies.get(cookie_name(), "")
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw):
         raise HTTPException(401, "authentication_required")
+    if settings.auth_cookie_secure and request.url.scheme != "https":
+        raise HTTPException(400, "https_required")
     now = int(time.time())
     with AuthSession() as db:
         record = db.get(Session, digest(raw))

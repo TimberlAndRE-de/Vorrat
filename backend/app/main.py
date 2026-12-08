@@ -9,6 +9,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__, off_client, auth
 from app.auth_boundary import AuthenticationBoundary
+from app.request_security import RequestSecurity
+from app.body_limits import BodyLimits
+from app import media
+from app.routers import integration_tokens, expiry
 from app.routers import authentication
 from app.config import settings as app_settings
 from app.routers import (
@@ -38,7 +42,7 @@ async def lifespan(app: FastAPI):
         await off_client.close_client()
 
 
-app = FastAPI(title="Vorrat", version=__version__, lifespan=lifespan)
+app = FastAPI(title="Vorrat", version=__version__, lifespan=lifespan, redirect_slashes=False)
 
 
 @app.exception_handler(RequestValidationError)
@@ -56,15 +60,20 @@ print(f"Vorrat backend v{__version__} starting", flush=True)
 
 # CORS is opt-in. The authentication boundary remains inside CORS so allowed
 # preflights are answered without a session, without authorizing the request.
+app.add_middleware(BodyLimits)
 app.add_middleware(AuthenticationBoundary)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=app_settings.auth_allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization"],
 )
+app.add_middleware(RequestSecurity)
 app.include_router(authentication.router)
+app.include_router(integration_tokens.router)
+app.include_router(expiry.router)
+app.include_router(media.router)
 
 
 app.include_router(locations.router)
@@ -93,7 +102,7 @@ def health():
 # without a prior upload just gets an empty directory.
 UPLOADS_DIR = Path(app_settings.uploads_dir)
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
+
 
 
 # The Flutter web build only exists once the Docker image copies it in (see

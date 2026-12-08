@@ -46,7 +46,7 @@ def test_anonymous_boundary_is_closed(client, method, path):
 def test_health_is_public_but_not_its_trailing_slash(client):
     client.cookies.clear()
     assert client.get("/api/health").status_code == 200
-    assert client.get("/api/health/").status_code == 401
+    assert client.get("/api/health/").status_code == 400
 
 
 def test_argon2id_salted_and_password_policy():
@@ -257,10 +257,11 @@ def test_validation_never_echoes_password(client):
 
 
 def test_session_and_media_are_private_and_not_cacheable(client, tmp_path):
-    (tmp_path / "uploads" / "private.png").write_bytes(b"private-photo")
+    from test_product_barcodes_and_image import PNG_BYTES
+    (tmp_path / "uploads" / "private.png").write_bytes(PNG_BYTES)
     result = client.get("/uploads/private.png")
     assert result.status_code == 200
-    assert result.content == b"private-photo"
+    assert result.content == PNG_BYTES
     assert result.headers["cache-control"] == "private, no-store, max-age=0"
     assert "Cookie" in result.headers["vary"]
     client.cookies.clear()

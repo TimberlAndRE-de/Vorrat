@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import auth
+from app import auth, integrations
 from app.config import settings
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
@@ -111,6 +111,7 @@ def change_password(body: PasswordChange, request: Request, response: Response):
         if not auth.verify_password(user.password_hash, body.current_password):
             raise HTTPException(400, "invalid_current_password")
         user.password_hash = encoded
+        integrations.revoke_user_tokens(db, user.id)
         db.execute(delete(auth.Session).where(auth.Session.user_id == user.id))
         db.commit()
     response.delete_cookie(auth.cookie_name(), path="/", secure=settings.auth_cookie_secure, httponly=True, samesite="strict")
@@ -163,6 +164,8 @@ def update_user(user_id: int, body: UpdateUser, request: Request):
                 setattr(user, field, value)
         if encoded:
             user.password_hash = encoded
+        integrations.revoke_user_tokens(db, user.id)
+        integrations.revoke_user_tokens(db, user_id)
         db.execute(delete(auth.Session).where(auth.Session.user_id == user_id))
         db.commit()
         return auth.public_user(user)
@@ -177,6 +180,7 @@ def delete_user(user_id: int, request: Request):
         if not user:
             raise HTTPException(404, "user_not_found")
         _protect_last_admin(db, user)
+        integrations.revoke_user_tokens(db, user_id)
         db.execute(delete(auth.Session).where(auth.Session.user_id == user_id))
         db.delete(user)
         db.commit()

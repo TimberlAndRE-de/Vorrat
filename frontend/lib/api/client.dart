@@ -56,6 +56,9 @@ class ApiException implements Exception {
     try {
       final code = (jsonDecode(body) as Map)['detail'];
       final message = switch (code) {
+        'invalid_token_scopes' => l10n.tokenInvalidScopes,
+        'invalid_token_expiry' => l10n.tokenInvalidExpiry,
+        'invalid_image' => l10n.mediaInvalid,
         'invalid_input' => l10n.invalidInputGeneric,
         'user_not_found' || 'json_required' => l10n.authRequestFailed,
         'invalid_credentials' => l10n.authInvalidCredentials,
@@ -139,6 +142,7 @@ class ApiClient extends ChangeNotifier {
   Map<String, dynamic>? currentUser;
   int identityVersion = 0;
   bool sessionChecked = false;
+  bool _identityBusy = false;
   late String _server;
 
   ApiClient(this.settings, {http.Client? client}) {
@@ -166,33 +170,56 @@ class ApiClient extends ChangeNotifier {
     return _checked(response);
   }
 
-  Future<void> loadSession() async {
+  Future<T> _transition<T>(Future<T> Function() action) async {
+    if (_identityBusy) throw StateError('An identity transition is already running');
+    _identityBusy = true;
+    try { return await action(); }
+    finally { _identityBusy = false; }
+  }
+
+  Future<void> loadSession() => _transition(() async {
     sessionChecked = true;
     final generation = identityVersion;
     final data = jsonDecode((await _get('/api/auth/session')).body) as Map<String, dynamic>;
-    if (generation != identityVersion) throw ApiException(401, '{"detail":"authentication_required"}');
-    sessionChecked = true;
+    if (generation != identityVersion) throw StaleSessionResponse();
     currentUser = data['user'] as Map<String, dynamic>;
     _transport.csrfToken = data['csrf_token'] as String;
     identityVersion++;
+    _transport.invalidatePending();
     notifyListeners();
-  }
+  });
 
-  Future<void> login(String username, String password) async {
+  Future<void> login(String username, String password) => _transition(() async {
+    // Invalidate data/probes from the previous identity before authenticating.
+    if (currentUser != null) {
+      currentUser = null;
+      identityVersion++;
+      notifyListeners();
+    }
+    _transport.invalidatePending();
     final generation = identityVersion;
-    final data = jsonDecode((await _post('/api/auth/login', {'username': username, 'password': password})).body) as Map<String, dynamic>;
-    if (generation != identityVersion) throw ApiException(401, '{"detail":"authentication_required"}');
-    sessionChecked = true;
-    currentUser = data['user'] as Map<String, dynamic>;
-    _transport.csrfToken = data['csrf_token'] as String;
-    identityVersion++;
-    notifyListeners();
-  }
+    try {
+      final data = jsonDecode((await _post('/api/auth/login', {'username': username, 'password': password})).body) as Map<String, dynamic>;
+      if (generation != identityVersion) throw StaleSessionResponse();
+      sessionChecked = true;
+      currentUser = data['user'] as Map<String, dynamic>;
+      _transport.csrfToken = data['csrf_token'] as String;
+      identityVersion++;
+      _transport.invalidatePending();
+      notifyListeners();
+    } catch (_) {
+      if (generation == identityVersion) _transport.clear();
+      rethrow;
+    }
+  });
 
-  Future<void> logout({bool all = false}) async {
-    await _post(all ? '/api/auth/logout-all' : '/api/auth/logout');
+  Future<void> logout({bool all = false}) => _transition(() async {
+    final uri = _uri(all ? '/api/auth/logout-all' : '/api/auth/logout');
+    final headers = _transport.sessionHeaders;
+    // Hide private UI and invalidate in-flight reads immediately, even offline.
     clearAuthentication();
-  }
+    await _request(() => _transport.post(uri, headers: headers).timeout(_timeout));
+  });
 
   Future<void> changePassword(String current, String next) async {
     await _post('/api/auth/password', {'current_password': current, 'new_password': next});
@@ -218,18 +245,48 @@ class ApiClient extends ChangeNotifier {
 
   Future<Uint8List> download(Uri url) async {
     final expected = Uri.base.resolveUri(_uri('/api/health'));
-    if (url.origin != expected.origin) throw ArgumentError('Unexpected download origin');
-    return _check(await _transport.get(url).timeout(_uploadTimeout)).bodyBytes;
+    if (url.origin != expected.origin || url.userInfo.isNotEmpty) throw ArgumentError('Unexpected download origin');
+    return (await _request(() => _transport.get(url).timeout(_uploadTimeout))).bodyBytes;
   }
 
   Future<Uint8List> loadImage(String url) async {
+    final generation = identityVersion;
     final uri = Uri.parse(resolveImageUrl(url));
     final backend = Uri.base.resolveUri(_uri('/api/health'));
-    final response = uri.origin == backend.origin
-        ? _check(await _transport.get(uri).timeout(_timeout))
-        : _checked(await http.get(uri).timeout(_timeout));
-    return response.bodyBytes;
+    if (!['http', 'https'].contains(uri.scheme) || uri.userInfo.isNotEmpty || uri.fragment.isNotEmpty) {
+      throw ArgumentError('Unsafe image URL');
+    }
+    final private = uri.origin == backend.origin;
+    if (private && (!RegExp(r'^/uploads/[A-Za-z0-9][A-Za-z0-9_.-]*$').hasMatch(uri.path) || uri.query.isNotEmpty || uri.path.contains('..'))) {
+      throw ArgumentError('Unexpected private image path');
+    }
+    // Public images have their own non-credentialed client, and no redirect may
+    // turn an external URL into a private API/media request.
+    final publicClient = private ? null : http.Client();
+    try {
+      final request = http.Request('GET', uri)..followRedirects = false;
+      final response = await (private ? _transport : publicClient!).send(request).timeout(_timeout);
+      if (generation != identityVersion) throw StaleSessionResponse();
+      if (private) { _check(http.Response('', response.statusCode)); }
+      else { _checked(http.Response('', response.statusCode)); }
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(_timeout)) {
+        if (generation != identityVersion) throw StaleSessionResponse();
+        if (bytes.length + chunk.length > 10 * 1024 * 1024) throw ApiException(413, 'Image too large');
+        bytes.add(chunk);
+      }
+      if (generation != identityVersion) throw StaleSessionResponse();
+      return bytes.takeBytes();
+    } finally { publicClient?.close(); }
   }
+
+  Future<List<Map<String, dynamic>>> integrationTokens() async =>
+    (jsonDecode((await _get('/api/auth/tokens')).body) as List).cast<Map<String, dynamic>>();
+
+  Future<Map<String, dynamic>> createIntegrationToken(String name, List<String> scopes, DateTime expiry) async =>
+    jsonDecode((await _post('/api/auth/tokens', {'name': name, 'scopes': scopes, 'expires_at': expiry.millisecondsSinceEpoch ~/ 1000})).body) as Map<String, dynamic>;
+
+  Future<void> revokeIntegrationToken(int id) async { await _delete('/api/auth/tokens/$id'); }
 
   @override
   void dispose() {
@@ -270,40 +327,35 @@ class ApiClient extends ChangeNotifier {
   // these four instead of calling package:http directly, so the bounded
   // [_timeout] lives in exactly one place per verb rather than being
   // sprinkled across every call site.
-  Future<http.Response> _get(String path, [Map<String, String>? query]) async {
-    return _check(await _transport.get(_uri(path, query)).timeout(_timeout));
+  Future<http.Response> _request(Future<http.Response> Function() send, {bool allowNotFound = false}) async {
+    final generation = identityVersion;
+    final response = await send();
+    if (generation != identityVersion) throw StaleSessionResponse();
+    if (allowNotFound && response.statusCode == 404) return response;
+    return _check(response);
   }
 
-  Future<http.Response> _post(String path, [Object? body]) async {
-    return _check(
-      await _transport
-          .post(
-            _uri(path),
-            headers: body == null ? null : {'content-type': 'application/json'},
-            body: body == null ? null : jsonEncode(body),
-          )
-          .timeout(_timeout),
-    );
-  }
+  Future<http.Response> _get(String path, [Map<String, String>? query]) =>
+    _request(() => _transport.get(_uri(path, query)).timeout(_timeout));
 
-  Future<http.Response> _patch(String path, Object body) async {
-    return _check(
-      await _transport
-          .patch(_uri(path), headers: {'content-type': 'application/json'}, body: jsonEncode(body))
-          .timeout(_timeout),
-    );
-  }
+  Future<http.Response> _post(String path, [Object? body]) => _request(() =>
+    _transport.post(_uri(path), headers: body == null ? null : {'content-type': 'application/json'},
+      body: body == null ? null : jsonEncode(body)).timeout(_timeout));
 
-  Future<http.Response> _delete(String path) async {
-    return _check(await _transport.delete(_uri(path)).timeout(_timeout));
-  }
+  Future<http.Response> _patch(String path, Object body) => _request(() =>
+    _transport.patch(_uri(path), headers: {'content-type': 'application/json'}, body: jsonEncode(body)).timeout(_timeout));
+
+  Future<http.Response> _delete(String path) => _request(() => _transport.delete(_uri(path)).timeout(_timeout));
+
+  Future<http.Response> _multipart(http.MultipartRequest request) => _request(() async =>
+    http.Response.fromStream(await _transport.send(request).timeout(_uploadTimeout)));
 
   /// Returns the decoded /api/health body (includes "version"), or null if
   /// the server couldn't be reached — lets callers show which version is
   /// actually running instead of just a yes/no reachability check.
   Future<Map<String, dynamic>?> checkHealth() async {
     try {
-      final res = await _transport.get(_uri('/api/health')).timeout(const Duration(seconds: 5));
+      final res = await _request(() => _transport.get(_uri('/api/health')).timeout(const Duration(seconds: 5)));
       if (res.statusCode != 200) return null;
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -432,8 +484,7 @@ class ApiClient extends ChangeNotifier {
           contentType: _imageContentType(filename),
         ),
       );
-    final streamed = await _transport.send(request).timeout(_uploadTimeout);
-    final res = _check(await http.Response.fromStream(streamed));
+    final res = await _multipart(request);
     return Product.fromJson(jsonDecode(res.body));
   }
 
@@ -443,6 +494,9 @@ class ApiClient extends ChangeNotifier {
   /// against the page's own location otherwise. Open
   /// Food Facts URLs are already absolute and pass through unchanged.
   String resolveImageUrl(String imageUrl) {
+    final absolute = Uri.parse(imageUrl);
+    if (absolute.hasScheme) return imageUrl;
+    if (imageUrl.startsWith('//')) throw ArgumentError('Network-path image URL');
     final uri = _uri(imageUrl);
     return (uri.hasScheme ? uri : Uri.base.resolveUri(uri)).toString();
   }
@@ -575,8 +629,7 @@ class ApiClient extends ChangeNotifier {
   /// reads it (no multipart parsing needed there) and is the simplest thing
   /// for `package:http` to send after reading a picked file as a string.
   Future<StockImportResult> importStockCsv(String csv) async {
-    final res = _check(
-      await _transport
+    final res = await _request(() => _transport
           .post(_uri('/api/stock/import.csv'), headers: {'content-type': 'text/csv'}, body: csv)
           .timeout(_uploadTimeout),
     );
@@ -596,8 +649,7 @@ class ApiClient extends ChangeNotifier {
   Future<void> restoreBackup(List<int> bytes, String filename) async {
     final request = http.MultipartRequest('POST', _uri('/api/backup/restore'))
       ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final streamed = await _transport.send(request).timeout(_uploadTimeout);
-    _check(await http.Response.fromStream(streamed));
+    await _multipart(request);
   }
 
   Future<AppSettingsData> getSettings() async {
@@ -667,7 +719,7 @@ class ApiClient extends ChangeNotifier {
     // Deliberately bypasses [_get]: a 404 here is a genuine "no such
     // barcode" answer to act on, not a failure to throw for. Every other
     // non-2xx still becomes an [ApiException] via [_checked] below.
-    final res = await _transport.get(_uri('/api/barcode/$code')).timeout(_timeout);
+    final res = await _request(() => _transport.get(_uri('/api/barcode/${Uri.encodeComponent(code)}')).timeout(_timeout), allowNotFound: true);
     if (res.statusCode == 404) {
       return BarcodeLookupResult(source: 'none');
     }
