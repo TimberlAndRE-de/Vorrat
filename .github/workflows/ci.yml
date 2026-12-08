@@ -61,8 +61,9 @@ jobs:
           lock=$(grep -A1 '^name = "vorrat-backend"' backend/uv.lock | grep '^version' | cut -d'"' -f2)
           pubspec=$(grep -m1 '^version:' frontend/pubspec.yaml | awk '{print $2}')
           source=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' backend/app/__init__.py)
-          echo "backend=$backend lock=$lock pubspec=$pubspec"
-          if [ "$backend" != "$lock" ] || [ "$backend" != "$pubspec" ] || [ "$backend" != "$source" ]; then
+          docker=$(sed -n 's/^ARG APP_VERSION=//p' vorrat/Dockerfile)
+          echo "backend=$backend lock=$lock pubspec=$pubspec source=$source docker=$docker"
+          if [ "$backend" != "$lock" ] || [ "$backend" != "$pubspec" ] || [ "$backend" != "$source" ] || [ "$backend" != "$docker" ]; then
             echo "::error::Version mismatch across release files (backend=$backend lock=$lock pubspec=$pubspec)"
             exit 1
           fi

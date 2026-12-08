@@ -1,5 +1,10 @@
 # Authentication architecture (issue #1)
 
+Current release preparation is v1.3.0; historical implementation versions and
+validation records below are preserved. The owner's physical centralized-backup
+acceptance deferral is recorded in [release preparation](v1.3.0-release-preparation.md#owner-decision).
+It does not defer runtime/security checks or relax recovery/credential revocation.
+
 Current token, route, media and proxy policies extend this architecture in
 [secure-api.md](secure-api.md). The validation record below is the historical
 issue-#1 result; the issue-#2 PR records the current complete checks.

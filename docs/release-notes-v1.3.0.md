@@ -1,7 +1,7 @@
-# Vorrat v1.3.0 — draft release notes
+# Vorrat v1.3.0
 
-**Unreleased draft.** Application sources currently remain at 1.2.0. Publishing,
-version bump and production deployment require separate approval and acceptance.
+**Prepared release notes.** Sources are versioned 1.3.0. The GitHub Release,
+container publication and production deployment remain subject to separate approval.
 
 Vorrat becomes an independent, self-hosted household inventory application with
 a standalone Docker runtime and a German/English Flutter interface.
@@ -39,10 +39,16 @@ Back up the complete stopped persistent volume into a verified immutable local
 capture before migration. Keep the untouched original/copy and old image for
 rollback. Test a candidate on an isolated copy. The former backup/restore API
 and Settings controls are intentionally unavailable; legitimate legacy archives
-can be recovered offline by an operator. See external-backups.md.
+can be recovered offline by an operator. See [external backup and recovery](external-backups.md).
 
 HTTPS, explicit trusted hosts/proxy peers and tested direct-port isolation are
-required. Physical DSM/Docker Engine 20.10.3, native devices and the actual
-Dockhand/Restic/Garage backup/restore configuration need separate acceptance.
+required. Physical DSM/Docker Engine 20.10.3 and runtime/security/device acceptance
+remain required before deployment/public exposure. The owner has deferred physical
+Dockhand/Restic/Garage backup integration and end-to-end restore acceptance to
+v2.0.0 because the current production inventory is empty (owner-reported, not
+inspected by this change). Those checks are deferred, not passed. External backup
+and offline recovery documentation, all synthetic recovery tests and mandatory
+restored-session/token revocation remain unchanged guarantees. No backup automation
+is introduced; automated production backups must not be assumed to exist.
 Do not treat a green CI result as physical production approval. Product-image
 redesign and all v2.0.0 features remain outside this release.

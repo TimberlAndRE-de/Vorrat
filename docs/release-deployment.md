@@ -1,8 +1,10 @@
 # Release pipeline and staged Synology deployment
 
 Issue #5 prepares release infrastructure; it does not authorize a release or
-deployment. Implementation version remains **1.2.0**. Issues #1–#4 and independent
-reviews of PRs #9–#12 are integrated into develop. Their code/CI acceptance did
+deployment. The release candidate is versioned **1.3.0**. Issues #1–#5 and independent
+reviews of PRs #9–#13 are integrated into develop. See the [release preparation
+record and exact manual GitHub setup](v1.3.0-release-preparation.md) and
+[finalized English release notes](release-notes-v1.3.0.md). Their code/CI acceptance did
 not establish physical TIMBERHOME acceptance. Product-image redesign (#8) and
 v2.0.0 features are outside this work.
 
@@ -20,7 +22,7 @@ not triggered by a tag push, PR, feature-branch push or manual workflow dispatch
 - Stable canonical `vMAJOR.MINOR.PATCH`, at least v1.3.0; development v1.2.0 is
   always rejected. No RC/build/architecture suffix is a Git release version.
 - Identical versions in backend project, backend lock, Python source and Flutter
-  pubspec. The tagged commit must match the checkout and belong to main.
+  pubspec and Dockerfile default APP_VERSION. The tagged commit must match the checkout and belong to main.
 - Repository Actions variables `APPROVED_RELEASE_TAG` and `APPROVED_RELEASE_SHA`
   exactly matching this release's tag and full 40-character commit. Empty values
   block publishing. These are explicit per-release operator approval, not secrets.
@@ -42,14 +44,15 @@ Before the separately approved first release, a repository administrator must:
    environment wait, so withdrawing approval blocks a delayed publication.
 4. Configure GHCR package access as below. No settings are changed by this PR.
 
-For the future v1.3.0 release: approve a separate version-bump PR, update all four
-version files and the Dockerfile's default APP_VERSION, regenerate the uv lock,
-and merge the reviewed release commit into main. Complete the physical acceptance
-checklist. Record explicit approval variables for that exact SHA/tag, create the
-approved Git tag and publish the reviewed stable GitHub Release targeting main.
-The release workflow then validates, waits for environment approval and publishes
-automatically. Clear the approval variables after success or cancellation. None
-of these release actions are performed during this implementation.
+The release/v1.3.0 PR prepares the version bump and notes, but performs none of
+the merge, tag, Release, package publication or deployment actions. After its
+independent approval, use the actual approved **main** commit for the tag/SHA
+variables, not an assumed pre-merge branch SHA. Follow the exact manual steps in
+v1.3.0-release-preparation.md. Physical runtime/security acceptance remains a gate;
+only physical Dockhand/Restic/Garage integration and restore acceptance are
+owner-deferred to v2.0.0. Deferred items remain unchecked, and all recovery
+procedures/tests and credential-revocation guarantees remain in force. Issue #5
+stays open until the approved release and runtime/security acceptance are complete.
 
 ## Build once, validate, publish the same image
 
@@ -255,7 +258,7 @@ sign-off, and [external-backups.md](external-backups.md) for two-stage nightly
 capture/upload and offline recovery. A code/CI review and a green simulated proxy
 are not production authorization. No production data was accessed in this work.
 
-## Local validation record
+## Historical Issue #5 implementation validation record
 
 On 2026-12-08: 329 backend tests, 117 frontend tests and 27 dedicated release/
 Compose policy tests passed. Strict Flutter analysis/localization, Actionlint,
@@ -273,4 +276,5 @@ name lint warning. Exact reviewed commit and hosted Actions are recorded in the 
 Actual GHCR write/visibility/permission behavior, protected-environment settings,
 production mounts, DSM/20.10.3/native devices and real Dockhand/Restic/Garage
 acceptance are deliberately not exercised. No release tag/image publication or
-production operation is performed. Application version remains 1.2.0.
+production operation was performed. At that historical implementation stage,
+application version remained 1.2.0; the current release candidate is 1.3.0.

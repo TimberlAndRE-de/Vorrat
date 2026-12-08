@@ -80,6 +80,21 @@ class ReleaseTests(unittest.TestCase):
     def test_all_repository_versions_still_match(self):
         self.assertRegex(version(Path(__file__).resolve().parents[2]), r'^\d+\.\d+\.\d+$')
 
+    def test_docker_default_cannot_drift_from_application_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('backend/app', 'frontend', 'vorrat'):
+                (root / name).mkdir(parents=True)
+            (root / 'backend/pyproject.toml').write_text('[project]\nversion="1.3.0"\n')
+            (root / 'backend/uv.lock').write_text('[[package]]\nname="vorrat-backend"\nversion="1.3.0"\n')
+            (root / 'backend/app/__init__.py').write_text('__version__ = "1.3.0"\n')
+            (root / 'frontend/pubspec.yaml').write_text('version: 1.3.0\n')
+            (root / 'vorrat/Dockerfile').write_text('ARG APP_VERSION=1.3.0\n')
+            self.assertEqual(version(root), '1.3.0')
+            (root / 'vorrat/Dockerfile').write_text('ARG APP_VERSION=1.2.0\n')
+            with self.assertRaises(ValueError):
+                version(root)
+
     def test_wrong_platform_denied(self):
         for change in ({'os': 'windows'}, {'architecture': 'arm64'}):
             with self.subTest(change=change), self.assertRaises(AssertionError):

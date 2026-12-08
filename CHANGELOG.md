@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (prepared; not yet published)
+
+First independent release: standalone runtime, authentication/user management,
+secure API/media and scoped integration tokens, external backup/recovery support
+and gated image publishing. See [finalized English release notes](docs/release-notes-v1.3.0.md)
+for upgrade requirements and the owner-deferred physical backup acceptance.
+
 Historical entries below describe inherited development. Issue numbers refer to
 the original project and are retained as historical identifiers, not local issues.
 

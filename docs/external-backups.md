@@ -5,7 +5,13 @@ web API, archive parser, scheduler or application backup format. CSV remains an
 inventory interchange format, not a backup. Vorrat has no Dockhand, Restic or
 Garage dependency: the operator's infrastructure owns scheduling, encrypted
 storage, retention, monitoring and restore drills. The intended production stack
-uses those tools for nightly backups; physical acceptance remains separate.
+uses those tools for nightly backups. For v1.3.0, the owner defers physical
+Dockhand/Restic/Garage backup integration and end-to-end restore acceptance to
+v2.0.0; production inventory is owner-reported empty. This is a risk/acceptance
+deferral, not evidence that backups or restores work. It does not weaken any
+procedure, credential revocation or synthetic recovery test below. No production
+backup automation is implemented or assumed. Runtime/security acceptance remains
+required; see [the owner decision](v1.3.0-release-preparation.md#owner-decision).
 
 ## Capture the complete persistent state
 
@@ -238,7 +244,7 @@ verify inventory/media equality and prove no identity store is supplied by those
 archives. Damaged whole-volume recovery is rejected while the rollback capture
 remains untouched. Backend tests deny removed routes and aliases; frontend tests cover both locales
 and retained CSV controls. Existing authorization, CSV, media and HTTPS proxy
-regressions remain enabled. Final local validation (2026-12-08): 329 backend tests and 117 frontend tests
+regressions remain enabled. Historical Issue #3 local validation (2026-12-08, before release preparation): 329 backend tests and 117 frontend tests
 passed, including both legacy export cases and both admin UI locales. Strict
 Flutter analysis (`--fatal-infos --fatal-warnings`), localization completeness,
 frozen dependency/import checks, production Docker build, all 34 image/lock
@@ -255,7 +261,7 @@ results are recorded in the draft PR.
 
 Physical Synology DSM / Docker Engine 20.10.3, the actual Dockhand stop/start
 hooks, Restic/Garage credentials/retention, storage snapshots, permissions and
-nightly restore drills remain deployment acceptance work. No new Engine feature
+nightly restore drills are deferred physical v2.0.0 acceptance work, not passed. No new Engine feature
 is required by the runtime. No production TIMBERHOME data is read or modified,
 no GHCR image is published and no deployment is performed. Product-image
 architecture changes remain Issue #8.
