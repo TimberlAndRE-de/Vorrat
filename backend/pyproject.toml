@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings",
     "python-multipart>=0.0.32",
     "argon2-cffi>=25.1.0",
+    "pillow>=13.0.0",
 ]
 
 [build-system]

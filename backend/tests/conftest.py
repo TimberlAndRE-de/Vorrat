@@ -79,9 +79,7 @@ def client(db_engine, tmp_path, monkeypatch) -> Iterator[TestClient]:
     uploads_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(settings, "uploads_dir", str(uploads_dir))
     monkeypatch.setattr(products_router, "UPLOADS_DIR", uploads_dir)
-    media = next(route.app for route in app.routes if getattr(route, 'name', None) == 'uploads')
-    monkeypatch.setattr(media, 'directory', str(uploads_dir))
-    monkeypatch.setattr(media, 'all_directories', [str(uploads_dir)])
+    monkeypatch.setattr(settings, "trusted_hosts", ["testserver", "localhost", "127.0.0.1", "::1"])
     # Existing API regression tests run as an administrator through the real
     # boundary; auth tests explicitly remove/change these credentials.
     identity_engine = create_engine(f"sqlite:///{tmp_path / 'auth.db'}", connect_args={"check_same_thread": False})

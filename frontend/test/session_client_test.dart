@@ -191,7 +191,7 @@ void main() {
       );
       final oldLogin = api.login('old-user', 'old-password-long');
       await started.future;
-      final rejected = expectLater(oldLogin, throwsA(isA<ApiException>()));
+      final rejected = expectLater(oldLogin, throwsA(isA<StaleSessionResponse>()));
       await settings.setServerUrl('https://second.example');
       pending.complete(
         http.Response(

@@ -7,14 +7,19 @@ from app import auth
 
 def main():
     parser = argparse.ArgumentParser(description="Local identity administration")
-    parser.add_argument("command", choices=["bootstrap", "revoke-sessions"], nargs="?", default="bootstrap")
+    parser.add_argument("command", choices=["bootstrap", "revoke-sessions", "revoke-credentials"], nargs="?", default="bootstrap")
     args = parser.parse_args()
-    if args.command == "revoke-sessions":
+    if args.command in {"revoke-sessions", "revoke-credentials"}:
         auth.initialize()
         with auth.AuthSession() as db:
             db.execute(auth.delete(auth.Session))
+            if args.command == "revoke-credentials":
+                from app.integrations import IntegrationToken
+                import time
+                from sqlalchemy import update
+                db.execute(update(IntegrationToken).where(IntegrationToken.revoked_at.is_(None)).values(revoked_at=int(time.time())))
             db.commit()
-        print("All sessions revoked. Users must sign in again.")
+        print("All selected credentials revoked. Users must sign in again.")
         return
     name = input("Initial administrator username: ")
     password = getpass.getpass("Password (15–128 characters): ")

@@ -1,5 +1,9 @@
 # Authentication architecture (issue #1)
 
+Current token, route, media and proxy policies extend this architecture in
+[secure-api.md](secure-api.md). The validation record below is the historical
+issue-#1 result; the issue-#2 PR records the current complete checks.
+
 Status: review candidate on feature/1-authentication. Application version remains
 1.2.0. No production deployment, release, merge or issue closure is part of this
 change. Public exposure still requires the separate security review and the
@@ -44,8 +48,10 @@ Identity tables live in a separate SQLite file: /data/auth.db in Docker,
 ./auth.db in local development (AUTH_DATABASE_URL). The file is mode 0600 and
 must be outside the uploads directory and separate from the inventory database.
 The server fails startup if initialization fails or these invariants fail.
-Identity schema v1 is created idempotently at startup; future identity schema
-changes will need their own versioned migration, independent of inventory restore.
+The original unversioned schema is identity v1. Issue #2 migrates it atomically
+to explicit identity schema v2, adding hashed integration tokens and preserving
+existing users/sessions. Future schema versions must migrate independently of
+inventory restore and are rejected by older applications.
 
 Inventory remains in /data/vorrat.db and photos in /data/uploads. The existing
 Alembic chain and inventory models are unchanged. Existing v1.2.0 data gains no
@@ -125,12 +131,12 @@ after a server change. Local scan history/queue remain device-wide household
 state, not personal activity; per-user activity is a later release feature.
 
 Issue #2 should introduce a separate scoped, hashed, revocable integration-token
-validator and explicit route permissions. Authorization headers currently fail
-closed, even alongside a valid cookie. Do not exempt integrations from the
+validator and explicit route permissions. Bearer integration headers now use the explicit read-only scopes documented
+in secure-api.md; any request mixing a bearer and session cookie fails closed. Do not exempt integrations from the
 boundary or reuse session cookies/CSRF tokens as API tokens. GET media must stay
 protected. Trusted-host policy, deployment/proxy review, token scopes and broader
 resource limits remain issue #2 work. Proxy headers in the container are trusted
-only from FORWARDED_ALLOW_IPS, empty by default; configure exact proxy sources
+only by the application from TRUSTED_PROXY_IPS (legacy FORWARDED_ALLOW_IPS), empty by default; configure exact proxy sources
 and preserve Host/X-Forwarded-Proto. Do not set wildcard proxy trust.
 
 ## Backup and recovery
@@ -152,7 +158,8 @@ before starting the service; otherwise old session rows could be restored:
 docker compose run --rm --entrypoint python vorrat -m app.auth_admin revoke-sessions
 ```
 
-The local revoke-sessions command does not change passwords or inventory. If
+The local revoke-credentials command invalidates sessions and integration tokens
+without changing passwords or inventory. revoke-sessions remains session-only. If
 administrator credentials are lost, recover through the trusted host and an
 untouched offline identity backup; no remote recovery or public reset is exposed.
 Secure archive staging, concurrent database swaps and rollback remain in issue #3.

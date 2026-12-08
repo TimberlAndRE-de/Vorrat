@@ -6,15 +6,17 @@ SQLAlchemy, SQLite, Alembic and uv. Android, iOS and web clients share one API.
 ## Development status and security
 
 The independent v1.3.0 release is under development; it is not released or
-production-ready. Authentication and administrator-managed household accounts
-are implemented on the issue #1 branch and require independent review. Public
-exposure remains unsupported until the API/token and backup/restore work under
-issues #2 and #3 is implemented and independently verified. Use a trusted private
+production-ready. Authentication and administrator-managed household accounts are integrated;
+scoped integration tokens and API/media/proxy hardening are implemented on the
+issue #2 review branch. Public
+exposure remains unsupported until the secure API review, actual platform acceptance and backup/restore work
+under issue #3 are independently verified. Use a trusted private
 network, firewall or VPN. HTTPS is required by default, including for sign-in.
 Container publishing is pending issue #5; build locally for now.
 
 See [authentication architecture and setup](docs/authentication.md) for first-use
-setup, account/session behavior, API access and recovery precautions.
+setup and account/session behavior, and [secure API/integrations](docs/secure-api.md)
+for token scopes, media limits, Synology configuration and recovery precautions.
 
 ## Features
 
@@ -25,6 +27,7 @@ setup, account/session behavior, API access and recovery precautions.
 - Shopping lists with a low-stock shortcut, categories and locations
 - CSV stock import/export and in-app database plus photo backup/restore
 - Local administrator bootstrap, login, password changes and administrator-managed users
+- Named, expiring read-only integration tokens for n8n inventory/statistics/expiry workflows
 - German and English translations, light and dark themes
 
 See [CSV format](docs/csv-format.md) and
@@ -41,7 +44,8 @@ docker run -d --name vorrat -p 8099:8099 -v vorrat-data:/data vorrat:local
 
 The server listens on port 8099. Put a trusted HTTPS proxy in front of it and
 open its HTTPS URL. Restrict direct access with firewall rules and explicitly
-configure `FORWARDED_ALLOW_IPS` for that proxy. There are no default credentials.
+configure `TRUSTED_HOSTS`, `PUBLIC_ORIGIN` and `TRUSTED_PROXY_IPS` for that proxy.
+See the [isolated Synology/legacy Docker example](docs/secure-api.md#synology-dsm-and-docker-engine-20103-isolated-review-setup). There are no default credentials.
 Create the first administrator locally, then sign in:
 
 ```sh
@@ -95,7 +99,7 @@ Existing v1.2.0 inventory remains shared by every account; nobody claims ownersh
 of old records. After upgrading, run the local initial-administrator command.
 In-app backups deliberately exclude users/sessions: restoring a legacy inventory
 cannot disable login or revive a revoked session. Back up `auth.db` separately
-while stopped. Before starting after a full offline restore, revoke all sessions
+while stopped. Before starting after a full offline restore, revoke all sessions and integration tokens
 as described in [authentication recovery](docs/authentication.md#backup-and-recovery).
 
 The entrypoint runs `alembic upgrade head` before starting the server and exits
@@ -124,7 +128,10 @@ Environment names are case-insensitive. Existing variables remain supported.
 | `AUTH_ALLOWED_ORIGINS` | `[]` | JSON array of explicit trusted browser origins; no wildcard |
 | `AUTH_SESSION_HOURS` | `12` | Absolute server-side session lifetime |
 | `AUTH_IDLE_MINUTES` | `30` | Idle timeout |
-| `FORWARDED_ALLOW_IPS` | empty in container | Trusted proxy source IPs for Uvicorn |
+| `TRUSTED_HOSTS` | `["localhost","127.0.0.1","::1"]` | Explicit public hostname/IP allowlist |
+| `TRUSTED_PROXY_IPS` | `[]` | JSON array of actual proxy source IPs/CIDRs |
+| `PUBLIC_ORIGIN` | unset | Exact external HTTPS origin, recommended behind a proxy |
+| `FORWARDED_ALLOW_IPS` | empty | Legacy comma-separated alternative to `TRUSTED_PROXY_IPS`; application-managed |
 | `EXPIRING_SOON_DAYS` | `3` | Initial expiry threshold |
 
 Runtime settings also store the expiry threshold and display currency in the
@@ -156,7 +163,7 @@ uv lock --check
 uv sync --frozen
 uv run alembic upgrade head
 uv run python -m app.auth_admin bootstrap
-AUTH_COOKIE_SECURE=false uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8099
+AUTH_COOKIE_SECURE=false uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8099 --no-proxy-headers
 uv run pytest
 ```
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../api/client.dart';
+import 'integration_tokens_screen.dart';
 import '../l10n/app_localizations.dart';
 
 class AccountScreen extends StatefulWidget {
@@ -252,6 +253,8 @@ class _AccountScreenState extends State<AccountScreen> {
             onTap: _busy ? null : () => _run(() => api.logout(all: true)),
           ),
           if (user?['is_admin'] == true) ...[
+        ListTile(title: Text(l10n.integrationTokens), leading: const Icon(Icons.key),
+          onTap: _busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IntegrationTokensScreen()))),
             const Divider(),
             Text(l10n.authUsers, style: Theme.of(context).textTheme.titleLarge),
             FilledButton(
