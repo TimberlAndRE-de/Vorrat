@@ -1,3 +1,4 @@
+import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -248,7 +249,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ],
                 if (_imageUrl != null) ...[
                   Center(
-                    child: Image.network(
+                    child: PrivateImage(
                       context.read<ApiClient>().resolveImageUrl(_imageUrl!),
                       height: 120,
                       errorBuilder: (_, _, _) => const SizedBox(),

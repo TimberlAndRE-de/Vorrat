@@ -11,9 +11,10 @@ import '../models/models.dart';
 import '../state/scan_queue.dart';
 import '../state/settings_provider.dart';
 import '../state/stock_provider.dart';
-import '../util/open_url.dart';
+import '../util/save_download.dart';
 import '../util/secure_context.dart';
 import 'categories_screen.dart';
+import 'account_screen.dart';
 import 'locations_screen.dart';
 import 'pending_scans_screen.dart';
 import 'products_screen.dart';
@@ -133,7 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final url = context.read<ApiClient>().exportStockCsvUrl();
     try {
-      await openInBrowser(url.toString());
+      await saveDownload(await context.read<ApiClient>().download(url), 'stock.csv');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -196,7 +197,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final url = context.read<ApiClient>().backupDownloadUrl();
     try {
-      await openInBrowser(url.toString());
+      await saveDownload(await context.read<ApiClient>().download(url), 'vorrat-backup.zip');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -330,6 +331,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final settings = context.watch<SettingsProvider>();
     final pendingScans = context.watch<ScanQueue>().length;
+    final api = context.watch<ApiClient>();
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: Padding(
@@ -338,6 +340,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (context.read<ApiClient>().currentUser != null)
+                ListTile(leading: const Icon(Icons.account_circle), title: Text(l10n.authAccount),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AccountScreen()))),
               _section(context, l10n.settingsConnectionSection, [
                 Text(l10n.serverUrlDescription),
                 const SizedBox(height: 12),
@@ -488,7 +493,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: _importStockCsv,
                 ),
               ]),
-              _section(context, l10n.settingsBackupSection, [
+              if (api.currentUser?['is_admin'] == true) _section(context, l10n.settingsBackupSection, [
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.save_alt_outlined),

@@ -39,7 +39,7 @@ Widget _wrap(FakeApiClient api, Widget child) {
   return MultiProvider(
     providers: [
       ChangeNotifierProvider(create: (_) => SettingsProvider()),
-      Provider<ApiClient>.value(value: api),
+      ChangeNotifierProvider<ApiClient>.value(value: api),
     ],
     child: MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,

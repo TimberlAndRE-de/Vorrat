@@ -41,7 +41,7 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-          Provider<ApiClient>.value(value: api),
+          ChangeNotifierProvider<ApiClient>.value(value: api),
           ChangeNotifierProvider<StockProvider>(create: (_) => StockProvider(api)),
         ],
         child: MaterialApp(
@@ -73,7 +73,7 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-          Provider<ApiClient>.value(value: api),
+          ChangeNotifierProvider<ApiClient>.value(value: api),
           ChangeNotifierProvider<StockProvider>(create: (_) => StockProvider(api)),
         ],
         child: MaterialApp(

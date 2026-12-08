@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +14,9 @@ class FakeApiClient extends ApiClient {
   FakeApiClient(super.settings);
   @override
   Future<List<Location>> listLocations() async => [];
+  @override
+  Future<Uint8List> loadImage(String url) async => base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGP6zwAAAgcBApocMXEAAAAASUVORK5CYII=');
 }
 
 void main() {
@@ -22,7 +27,7 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-          Provider<ApiClient>.value(value: api),
+          ChangeNotifierProvider<ApiClient>.value(value: api),
           ChangeNotifierProvider<StockProvider>(create: (_) => StockProvider(api)),
         ],
         child: MaterialApp(

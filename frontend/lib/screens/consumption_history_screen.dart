@@ -6,7 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../models/models.dart';
 import '../state/stock_provider.dart';
 import '../util/format.dart';
-import '../util/open_url.dart';
+import '../util/save_download.dart';
 import '../util/status.dart';
 import '../widgets/empty_state.dart';
 
@@ -65,7 +65,7 @@ class _ConsumptionHistoryScreenState extends State<ConsumptionHistoryScreen> {
     final l10n = AppLocalizations.of(context)!;
     final url = context.read<ApiClient>().exportConsumptionLogCsvUrl();
     try {
-      await openInBrowser(url.toString());
+      await saveDownload(await context.read<ApiClient>().download(url), 'consumption.csv');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(

@@ -70,7 +70,7 @@ class FakeApiClient extends ApiClient {
 
 Widget _wrap(ApiClient api) => MultiProvider(
       providers: [
-        Provider<ApiClient>.value(value: api),
+        ChangeNotifierProvider<ApiClient>.value(value: api),
         ChangeNotifierProvider<ScanQueue>(create: (_) => ScanQueue()),
         ChangeNotifierProvider<ScanHistory>(create: (_) => ScanHistory()),
         ChangeNotifierProxyProvider<ApiClient, StockProvider>(

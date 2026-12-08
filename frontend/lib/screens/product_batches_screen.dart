@@ -1,3 +1,4 @@
+import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -255,7 +256,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
           if (product.imageUrl != null) ...[
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
-              child: Image.network(
+              child: PrivateImage(
                 context.read<ApiClient>().resolveImageUrl(product.imageUrl!),
                 width: 64,
                 height: 64,

@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
+import 'session_client.dart';
+import 'platform_client.dart' if (dart.library.html) 'platform_client_web.dart' as platform;
 
 import 'package:http/http.dart' as http;
 
@@ -49,6 +53,26 @@ class ApiException implements Exception {
   /// forms don't expect to hit -- falls back to one generic localized
   /// message instead of the raw body.
   String reason(AppLocalizations l10n) {
+    try {
+      final code = (jsonDecode(body) as Map)['detail'];
+      final message = switch (code) {
+        'invalid_input' => l10n.invalidInputGeneric,
+        'user_not_found' || 'json_required' => l10n.authRequestFailed,
+        'invalid_credentials' => l10n.authInvalidCredentials,
+        'authentication_required' => l10n.authSessionExpired,
+        'login_rate_limited' => l10n.authRateLimited,
+        'last_administrator' => l10n.authLastAdministrator,
+        'invalid_username' => l10n.authUsernameInvalid,
+        'password_length' => l10n.authPasswordLength,
+        'username_exists' => l10n.authUsernameExists,
+        'invalid_current_password' => l10n.authCurrentPasswordInvalid,
+        'https_required' => l10n.authHttpsRequired,
+        'administrator_required' || 'origin_rejected' || 'csrf_rejected' => l10n.authAccessDenied,
+        _ => null,
+      };
+      if (message != null) return message;
+    } catch (_) { /* Existing validation errors are handled below. */ }
+
     try {
       final decoded = jsonDecode(body);
       if (decoded is Map<String, dynamic>) {
@@ -108,10 +132,111 @@ http.MediaType _imageContentType(String filename) {
   };
 }
 
-class ApiClient {
+class ApiClient extends ChangeNotifier {
   final SettingsProvider settings;
 
-  ApiClient(this.settings);
+  late final SessionClient _transport;
+  Map<String, dynamic>? currentUser;
+  int identityVersion = 0;
+  bool sessionChecked = false;
+  late String _server;
+
+  ApiClient(this.settings, {http.Client? client}) {
+    _transport = SessionClient(client ?? platform.createClient(), browser: kIsWeb);
+    _server = settings.serverUrl;
+    settings.addListener(_settingsChanged);
+  }
+
+  void _settingsChanged() {
+    if (_server != settings.serverUrl) {
+      _server = settings.serverUrl;
+      clearAuthentication();
+    }
+  }
+
+  void clearAuthentication() {
+    currentUser = null;
+    _transport.clear();
+    identityVersion++;
+    notifyListeners();
+  }
+
+  http.Response _check(http.Response response) {
+    if (response.statusCode == 401 && currentUser != null) clearAuthentication();
+    return _checked(response);
+  }
+
+  Future<void> loadSession() async {
+    sessionChecked = true;
+    final generation = identityVersion;
+    final data = jsonDecode((await _get('/api/auth/session')).body) as Map<String, dynamic>;
+    if (generation != identityVersion) throw ApiException(401, '{"detail":"authentication_required"}');
+    sessionChecked = true;
+    currentUser = data['user'] as Map<String, dynamic>;
+    _transport.csrfToken = data['csrf_token'] as String;
+    identityVersion++;
+    notifyListeners();
+  }
+
+  Future<void> login(String username, String password) async {
+    final generation = identityVersion;
+    final data = jsonDecode((await _post('/api/auth/login', {'username': username, 'password': password})).body) as Map<String, dynamic>;
+    if (generation != identityVersion) throw ApiException(401, '{"detail":"authentication_required"}');
+    sessionChecked = true;
+    currentUser = data['user'] as Map<String, dynamic>;
+    _transport.csrfToken = data['csrf_token'] as String;
+    identityVersion++;
+    notifyListeners();
+  }
+
+  Future<void> logout({bool all = false}) async {
+    await _post(all ? '/api/auth/logout-all' : '/api/auth/logout');
+    clearAuthentication();
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    await _post('/api/auth/password', {'current_password': current, 'new_password': next});
+    clearAuthentication();
+  }
+
+  Future<List<Map<String, dynamic>>> users() async =>
+      (jsonDecode((await _get('/api/auth/users')).body) as List).cast<Map<String, dynamic>>();
+
+  Future<void> createUser(String name, String password, bool admin) async {
+    await _post('/api/auth/users', {'username': name, 'password': password, 'is_admin': admin});
+  }
+
+  Future<void> updateUser(int id, Map<String, dynamic> changes) async {
+    await _patch('/api/auth/users/$id', changes);
+    if (currentUser?['id'] == id) clearAuthentication();
+  }
+
+  Future<void> deleteUser(int id) async {
+    await _delete('/api/auth/users/$id');
+    if (currentUser?['id'] == id) clearAuthentication();
+  }
+
+  Future<Uint8List> download(Uri url) async {
+    final expected = Uri.base.resolveUri(_uri('/api/health'));
+    if (url.origin != expected.origin) throw ArgumentError('Unexpected download origin');
+    return _check(await _transport.get(url).timeout(_uploadTimeout)).bodyBytes;
+  }
+
+  Future<Uint8List> loadImage(String url) async {
+    final uri = Uri.parse(resolveImageUrl(url));
+    final backend = Uri.base.resolveUri(_uri('/api/health'));
+    final response = uri.origin == backend.origin
+        ? _check(await _transport.get(uri).timeout(_timeout))
+        : _checked(await http.get(uri).timeout(_timeout));
+    return response.bodyBytes;
+  }
+
+  @override
+  void dispose() {
+    settings.removeListener(_settingsChanged);
+    _transport.close();
+    super.dispose();
+  }
 
   /// Applied to every request issued through [_get]/[_post]/[_patch]/[_delete]
   /// so a slow or wedged connection surfaces as a catchable [TimeoutException]
@@ -135,7 +260,10 @@ class ApiClient {
     // Join API paths to the configured backend or the web document base.
     final relativePath = path.startsWith('/') ? path.substring(1) : path;
     final full = _baseUrl.isEmpty ? relativePath : '$_baseUrl/$relativePath';
-    return Uri.parse(full).replace(queryParameters: query);
+    final uri = Uri.parse(full).replace(queryParameters: query);
+    final resolved = Uri.base.resolveUri(uri);
+    if (['http', 'https'].contains(resolved.scheme)) _transport.credentialOrigin = resolved.origin;
+    return uri;
   }
 
   // Shared request helpers (#233): every call site funnels through one of
@@ -143,12 +271,12 @@ class ApiClient {
   // [_timeout] lives in exactly one place per verb rather than being
   // sprinkled across every call site.
   Future<http.Response> _get(String path, [Map<String, String>? query]) async {
-    return _checked(await http.get(_uri(path, query)).timeout(_timeout));
+    return _check(await _transport.get(_uri(path, query)).timeout(_timeout));
   }
 
   Future<http.Response> _post(String path, [Object? body]) async {
-    return _checked(
-      await http
+    return _check(
+      await _transport
           .post(
             _uri(path),
             headers: body == null ? null : {'content-type': 'application/json'},
@@ -159,15 +287,15 @@ class ApiClient {
   }
 
   Future<http.Response> _patch(String path, Object body) async {
-    return _checked(
-      await http
+    return _check(
+      await _transport
           .patch(_uri(path), headers: {'content-type': 'application/json'}, body: jsonEncode(body))
           .timeout(_timeout),
     );
   }
 
   Future<http.Response> _delete(String path) async {
-    return _checked(await http.delete(_uri(path)).timeout(_timeout));
+    return _check(await _transport.delete(_uri(path)).timeout(_timeout));
   }
 
   /// Returns the decoded /api/health body (includes "version"), or null if
@@ -175,7 +303,7 @@ class ApiClient {
   /// actually running instead of just a yes/no reachability check.
   Future<Map<String, dynamic>?> checkHealth() async {
     try {
-      final res = await http.get(_uri('/api/health')).timeout(const Duration(seconds: 5));
+      final res = await _transport.get(_uri('/api/health')).timeout(const Duration(seconds: 5));
       if (res.statusCode != 200) return null;
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -304,8 +432,8 @@ class ApiClient {
           contentType: _imageContentType(filename),
         ),
       );
-    final streamed = await request.send().timeout(_uploadTimeout);
-    final res = _checked(await http.Response.fromStream(streamed));
+    final streamed = await _transport.send(request).timeout(_uploadTimeout);
+    final res = _check(await http.Response.fromStream(streamed));
     return Product.fromJson(jsonDecode(res.body));
   }
 
@@ -447,8 +575,8 @@ class ApiClient {
   /// reads it (no multipart parsing needed there) and is the simplest thing
   /// for `package:http` to send after reading a picked file as a string.
   Future<StockImportResult> importStockCsv(String csv) async {
-    final res = _checked(
-      await http
+    final res = _check(
+      await _transport
           .post(_uri('/api/stock/import.csv'), headers: {'content-type': 'text/csv'}, body: csv)
           .timeout(_uploadTimeout),
     );
@@ -468,8 +596,8 @@ class ApiClient {
   Future<void> restoreBackup(List<int> bytes, String filename) async {
     final request = http.MultipartRequest('POST', _uri('/api/backup/restore'))
       ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    final streamed = await request.send().timeout(_uploadTimeout);
-    _checked(await http.Response.fromStream(streamed));
+    final streamed = await _transport.send(request).timeout(_uploadTimeout);
+    _check(await http.Response.fromStream(streamed));
   }
 
   Future<AppSettingsData> getSettings() async {
@@ -539,11 +667,11 @@ class ApiClient {
     // Deliberately bypasses [_get]: a 404 here is a genuine "no such
     // barcode" answer to act on, not a failure to throw for. Every other
     // non-2xx still becomes an [ApiException] via [_checked] below.
-    final res = await http.get(_uri('/api/barcode/$code')).timeout(_timeout);
+    final res = await _transport.get(_uri('/api/barcode/$code')).timeout(_timeout);
     if (res.statusCode == 404) {
       return BarcodeLookupResult(source: 'none');
     }
-    _checked(res);
+    _check(res);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final source = body['source'] as String;
     if (source == 'local') {

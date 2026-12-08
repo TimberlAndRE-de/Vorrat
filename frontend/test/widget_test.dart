@@ -3,14 +3,27 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:vorrat/l10n/app_localizations.dart';
 import 'package:vorrat/main.dart';
+import 'package:vorrat/api/client.dart';
 import 'package:vorrat/state/scan_history.dart';
 import 'package:vorrat/state/scan_queue.dart';
 import 'package:vorrat/state/settings_provider.dart';
 
+class SignedInApi extends ApiClient {
+  SignedInApi(super.settings) {
+    currentUser = {'id': 1, 'username': 'member', 'is_admin': false};
+    sessionChecked = true;
+  }
+}
+
+VorratApp signedInApp() {
+  final settings = SettingsProvider();
+  return VorratApp(settings: settings, scanQueue: ScanQueue(), scanHistory: ScanHistory(), api: SignedInApi(settings));
+}
+
 void main() {
   testWidgets('app boots to the Stock tab', (WidgetTester tester) async {
     await tester.pumpWidget(
-      VorratApp(settings: SettingsProvider(), scanQueue: ScanQueue(), scanHistory: ScanHistory()),
+      signedInApp(),
     );
     await tester.pump();
 
@@ -31,7 +44,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      VorratApp(settings: SettingsProvider(), scanQueue: ScanQueue(), scanHistory: ScanHistory()),
+      signedInApp(),
     );
     await tester.pump();
 
@@ -58,7 +71,7 @@ void main() {
       });
 
       await tester.pumpWidget(
-        VorratApp(settings: SettingsProvider(), scanQueue: ScanQueue(), scanHistory: ScanHistory()),
+        signedInApp(),
       );
       await tester.pump();
 

@@ -50,7 +50,7 @@ class FakeApiClient extends ApiClient {
 Widget _app(ApiClient api, SettingsProvider settings) => MultiProvider(
       providers: [
         ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-        Provider<ApiClient>.value(value: api),
+        ChangeNotifierProvider<ApiClient>.value(value: api),
         // The summary line formats values in the configured currency (#324).
         ChangeNotifierProvider<StockProvider>(create: (_) => StockProvider(api)),
       ],
