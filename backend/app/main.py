@@ -3,10 +3,13 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, off_client
+from app import __version__, off_client, auth
+from app.auth_boundary import AuthenticationBoundary
+from app.routers import authentication
 from app.config import settings as app_settings
 from app.routers import (
     backup,
@@ -27,6 +30,7 @@ async def lifespan(app: FastAPI):
     # Shared OFF HTTP client, reused across all Open Food Facts lookups (and
     # their retries) for connection pooling instead of a new connection per
     # request -- see off_client.py.
+    auth.initialize()
     off_client.init_client()
     try:
         yield
@@ -35,16 +39,32 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vorrat", version=__version__, lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, error):
+    # Pydantic's default errors include input values, including passwords.
+    if request.url.path.startswith("/api/auth/"):
+        code = "invalid_input"
+        for item in error.errors():
+            if item["loc"][-1] in {"password", "new_password"} and item["type"] in {"string_too_short", "string_too_long"}:
+                code = "password_length"
+        return JSONResponse({"detail": code}, status_code=422)
+    from fastapi.exception_handlers import request_validation_exception_handler
+    return await request_validation_exception_handler(request, error)
 print(f"Vorrat backend v{__version__} starting", flush=True)
 
-# ponytail: allow_origins=["*"] is fine here, v1 has no auth and this only
-# ever runs on a trusted home network.
+# CORS is opt-in. The authentication boundary remains inside CORS so allowed
+# preflights are answered without a session, without authorizing the request.
+app.add_middleware(AuthenticationBoundary)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=app_settings.auth_allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-CSRF-Token"],
 )
+app.include_router(authentication.router)
 
 
 app.include_router(locations.router)
