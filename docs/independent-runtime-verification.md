@@ -1,5 +1,8 @@
 # Independent runtime verification
 
+Historical report for issue #4, before authentication. Current access controls
+and limitations are documented in [authentication.md](authentication.md).
+
 Scope: issue #4, existing draft PR #9 against develop. Application version remains
 1.2.0; v1.3.0 is under development. Authentication and publishing are separate work.
 

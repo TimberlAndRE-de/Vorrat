@@ -50,7 +50,8 @@ const _statusSeverity = {'expired': 0, 'expiring_soon': 1, 'ok': 2};
 class StockProvider extends ChangeNotifier {
   final ApiClient api;
 
-  StockProvider(this.api);
+  final int identityVersion;
+  StockProvider(this.api) : identityVersion = api.identityVersion;
 
   List<StockItem> items = [];
 

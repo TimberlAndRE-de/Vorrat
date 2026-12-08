@@ -59,7 +59,7 @@ class FakeApiClient extends ApiClient {
 Widget _wrap(ApiClient api, SettingsProvider settings) => MultiProvider(
       providers: [
         ChangeNotifierProvider<SettingsProvider>.value(value: settings),
-        Provider<ApiClient>.value(value: api),
+        ChangeNotifierProvider<ApiClient>.value(value: api),
         // The screen now shows a low-stock banner sourced from StockProvider
         // (#199 wireframe revamp) -- must be in the tree even though this
         // test doesn't exercise it.
