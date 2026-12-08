@@ -7,8 +7,7 @@
 # faster, isolated, and runs on every PR. What stays here is only what a real
 # process and a real HTTP stack can exercise: static file serving, the
 # uploads served back off disk, the error responses
-# TestClient can't reproduce, and swapping the SQLite file underneath a live
-# engine.
+# TestClient cannot reproduce. External offline recovery has its own Docker test.
 set -euo pipefail
 
 BASE="${BASE:-http://localhost:8000}"
@@ -16,8 +15,7 @@ BASE="${BASE:-http://localhost:8000}"
 : "${SMOKE_PASSWORD:?Set SMOKE_PASSWORD to its password}"
 COOKIE_FILE=$(mktemp)
 IMAGE_FILE=$(mktemp)
-BACKUP_FILE=$(mktemp)
-trap 'rm -f "$COOKIE_FILE" "$IMAGE_FILE" "$BACKUP_FILE"' EXIT
+trap 'rm -f "$COOKIE_FILE" "$IMAGE_FILE"' EXIT
 LOGIN_BODY=$(python3 -c 'import json, os; print(json.dumps({"username": os.environ["SMOKE_USERNAME"], "password": os.environ["SMOKE_PASSWORD"]}))' |
   command curl -sf -c "$COOKIE_FILE" -H 'content-type: application/json' --data-binary @- "$BASE/api/auth/login")
 CSRF_TOKEN=$(echo "$LOGIN_BODY" | jq -er .csrf_token)
@@ -85,21 +83,7 @@ case "$DISPOSITION" in
   *) fail "expected a stock.csv attachment disposition, got '$DISPOSITION'" ;;
 esac
 
-echo "== backup: download a snapshot (expect a zip holding vorrat.db, #212/#325) =="
-curl -sf -o "$BACKUP_FILE" "$BASE/api/backup"
-python3 -c "import sys, zipfile; sys.exit(0 if 'vorrat.db' in zipfile.ZipFile(sys.argv[1]).namelist() else 1)" "$BACKUP_FILE" \
-  || fail "downloaded backup is not a zip containing vorrat.db"
-
-echo "== backup: round trip -- data created after the snapshot disappears once it's restored =="
-MARKER_ID=$(curl -sf -X POST "$BASE/api/locations" \
-  -H 'content-type: application/json' -d '{"name": "BackupRoundTripMarker"}' | jq -r .id)
-curl -sf -X POST "$BASE/api/backup/restore" -F "file=@$BACKUP_FILE" | jq .
-rm -f "$BACKUP_FILE"
-MARKER_COUNT=$(curl -sf "$BASE/api/locations" | jq --argjson id "$MARKER_ID" '[.[] | select(.id == $id)] | length')
-[ "$MARKER_COUNT" = "0" ] \
-  || fail "expected marker location $MARKER_ID to be gone after restoring the pre-marker snapshot, got count=$MARKER_COUNT"
-
-echo "== backup: server still serves normally after the restore (engine reconnected to the swapped file) =="
-curl -sf "$BASE/api/health" | jq .
-
+echo "== removed backup routes remain denied =="
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/backup")" = "403" ] || fail "removed backup route reachable"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/backup/restore")" = "403" ] || fail "removed restore route reachable"
 echo "OK"

@@ -1,6 +1,6 @@
 """Independent identity store and fail-closed request boundary.
 
-Opaque session tokens never enter inventory backups or database rows. Only their
+Opaque session tokens never enter database rows. Only their
 SHA-256 digests are stored. No JWT, URL credential or integration-token fallback.
 SQLite write transactions serialize bootstrap, throttling and last-admin changes
 across threads/processes; inventory ownership remains household-wide.

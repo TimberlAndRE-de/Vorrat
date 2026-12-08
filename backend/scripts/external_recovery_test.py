@@ -1,0 +1,161 @@
+"""Disposable infrastructure-level recovery regression, never a backup service.
+
+Run with Python/httpx and Docker: python scripts/external_recovery_test.py IMAGE
+Only generated synthetic volumes are mounted. No host paths or production data.
+"""
+import json
+import secrets
+import sys
+
+from proxy_smoke_test import docker
+
+
+def run(image):
+    tag = "vorrat-recovery-test-" + secrets.token_hex(6)
+    source, captured, recovered = [tag + suffix for suffix in ("-source", "-capture", "-recovered")]
+    containers = []
+    volumes = [source, captured, recovered]
+
+    def offline(volume, code, *extra):
+        return docker("run", "--rm", "--network", "none", "-v", volume + ":/data",
+                      *extra, "--entrypoint", "python", image, "-c", code)
+
+    def check_integrity(volume):
+        offline(volume, """
+import sqlite3
+for name in ('vorrat.db', 'auth.db'):
+    with sqlite3.connect('file:/data/'+name+'?mode=ro', uri=True) as db:
+        assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+        assert not db.execute('PRAGMA foreign_key_check').fetchall()
+print('OK: both databases pass integrity and foreign-key checks')
+""")
+
+    # Exact content hashes include identity tables, uploads and extra state.
+    manifest = """
+import hashlib,json
+from pathlib import Path
+print(json.dumps({str(p.relative_to('/data')): hashlib.sha256(p.read_bytes()).hexdigest()
+    for p in sorted(Path('/data').rglob('*')) if p.is_file()}, sort_keys=True))
+"""
+    try:
+        for volume in volumes:
+            docker("volume", "create", volume)
+        # Seed the original v1.2 inventory schema fixture without a web process.
+        docker("run", "--rm", "--network", "none", "-v", source + ":/data",
+               "--entrypoint", "sh", image, "-c",
+               "alembic upgrade head && python -m scripts.runtime_fixture seed /data")
+        password = secrets.token_urlsafe(32)
+        docker("run", "--rm", "-i", "--network", "none", "-v", source + ":/data",
+               "--entrypoint", "python", image, "-m", "app.auth_admin", "bootstrap",
+               stdin=f"recovery-admin\n{password}\n{password}\n".encode())
+        # Establish real HTTP credentials in the isolated container's loopback.
+        container = tag + "-original"
+        containers.append(container)
+        docker("run", "-d", "--name", container, "--network", "none", "-e", "AUTH_COOKIE_SECURE=false",
+               "-v", source + ":/data", image)
+        setup = """
+import httpx,json,sys,time
+from pathlib import Path
+password=json.load(sys.stdin)['password']
+with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
+    for _ in range(60):
+        try:
+            if c.get('/api/health').status_code==200: break
+        except httpx.HTTPError: pass
+        time.sleep(1)
+    else: raise RuntimeError('not ready')
+    r=c.post('/api/auth/login',json={'username':'recovery-admin','password':password}); assert r.status_code==200
+    c.headers['X-CSRF-Token']=r.json()['csrf_token']
+    r=c.post('/api/auth/users',json={'username':'recovery-member','password':password,'is_admin':False}); assert r.status_code==201
+    r=c.post('/api/auth/tokens',json={'name':'Recovery n8n','scopes':['inventory:read','expiry:read'],'expires_at':int(time.time())+86400}); assert r.status_code==201
+    token=r.json()['secret']
+    with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as integration:
+        assert integration.get('/api/products',headers={'Authorization':'Bearer '+token}).status_code==200
+    assert c.get('/uploads/fixture.png').status_code==200
+    assert c.get('/api/stock/export.csv').status_code==200
+    Path('/data/operator-state.txt').write_text('Synthetic additional persistent state')
+    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token}))
+"""
+        credentials = json.loads(docker("exec", "-i", container, "python", "-c", setup,
+                                       stdin=json.dumps({"password": password}).encode()))
+        docker("stop", "-t", "30", container)
+        state = json.loads(docker("inspect", container))[0]["State"]
+        assert state["Status"] == "exited" and state["ExitCode"] == 0
+        before = offline(source, manifest)
+        check_integrity(source)
+        # This is an external cold copy of the WHOLE stopped volume, not SQLite
+        # API backup or an application archive format. Source is read-only.
+        copy = "import shutil; shutil.copytree('/source','/data',dirs_exist_ok=True,copy_function=shutil.copy2)"
+        offline(captured, copy, "-v", source + ":/source:ro")
+        assert offline(captured, manifest) == before
+        offline(recovered, copy, "-v", captured + ":/source:ro")
+        assert offline(recovered, manifest) == before
+        # A failed restore validation must never trigger exposure or mutate the
+        # rollback capture. Simulate damage only in this disposable candidate.
+        offline(recovered, "from pathlib import Path; Path('/data/vorrat.db').write_bytes(b'damaged synthetic recovery')")
+        try:
+            check_integrity(recovered)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("corrupt recovery was accepted")
+        assert offline(captured, manifest) == before
+        offline(recovered, copy, "-v", captured + ":/source:ro")
+        assert offline(recovered, manifest) == before
+        check_integrity(recovered)
+        offline(recovered, "from scripts.runtime_fixture import snapshot; import json; from pathlib import Path; assert json.loads(json.dumps(snapshot(Path('/data')))) == json.loads(Path('/data/fixture.json').read_text())")
+        identity = """
+import sqlite3,json
+with sqlite3.connect('/data/auth.db') as d:
+    print(json.dumps({'users':d.execute('SELECT * FROM users ORDER BY id').fetchall(),
+        'tokens':d.execute('SELECT id,name,secret_hash,creator_id,scopes,created_at,expires_at,last_used_at FROM integration_tokens ORDER BY id').fetchall()}))
+"""
+        identities = offline(recovered, identity)
+        docker("run", "--rm", "--network", "none", "-v", recovered + ":/data",
+               "--entrypoint", "python", image, "-m", "app.auth_admin", "revoke-credentials")
+        assert offline(recovered, identity) == identities
+        offline(recovered, "import sqlite3; d=sqlite3.connect('/data/auth.db'); assert d.execute('SELECT count(*) FROM sessions').fetchone()[0]==0; assert d.execute('SELECT count(*) FROM integration_tokens WHERE revoked_at IS NULL').fetchone()[0]==0")
+        restored = tag + "-validated"
+        containers.append(restored)
+        docker("run", "-d", "--name", restored, "--network", "none", "-e", "AUTH_COOKIE_SECURE=false",
+               "-v", recovered + ":/data", image)
+        verify = """
+import httpx,json,sys,time
+v=json.load(sys.stdin)
+with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
+    for _ in range(60):
+        try:
+            if c.get('/api/health').status_code==200: break
+        except httpx.HTTPError: pass
+        time.sleep(1)
+    else: raise RuntimeError('not ready')
+    assert c.get('/api/products',headers={'Cookie':'vorrat_session='+v['cookie']}).status_code==401
+    assert c.get('/api/products',headers={'Authorization':'Bearer '+v['token']}).status_code==401
+    r=c.post('/api/auth/login',json={'username':'recovery-admin','password':v['password']}); assert r.status_code==200
+    assert c.get('/api/products').json()[0]['name']=='Fixture rice'
+    assert c.get('/uploads/fixture.png').status_code==200
+    assert c.get('/api/settings').json()['currency']=='GBP'
+    assert c.get('/api/stock/export.csv').status_code==200
+    assert len(c.get('/api/auth/users').json())==2
+    assert c.get('/api/auth/tokens').json()[0]['revoked_at'] is not None
+    assert c.get('/api/backup').status_code==403
+    c.cookies.clear()
+    assert c.post('/api/auth/login',json={'username':'recovery-member','password':v['password']}).status_code==200
+    assert c.get('/api/products').status_code==200
+    assert c.get('/api/auth/users').status_code==403
+"""
+        docker("exec", "-i", restored, "python", "-c", verify,
+               stdin=json.dumps(credentials | {"password": password}).encode())
+        docker("stop", "-t", "30", restored)
+        # Untouched capture remains a valid rollback source after recovery.
+        assert offline(captured, manifest) == before
+        print("PASS: cold whole-volume capture/recovery, exact data/identity/media preservation, integrity, offline credential revocation, HTTP access and untouched rollback source")
+    finally:
+        for container in containers:
+            docker("rm", "-f", container, check=False)
+        for volume in reversed(volumes):
+            docker("volume", "rm", volume, check=False)
+
+
+if __name__ == "__main__":
+    run(sys.argv[1])

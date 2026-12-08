@@ -268,35 +268,6 @@ def test_session_and_media_are_private_and_not_cacheable(client, tmp_path):
     assert client.get("/uploads/private.png").status_code == 401
 
 
-def test_legacy_or_forged_inventory_restore_cannot_replace_identity(client, tmp_path, monkeypatch):
-    import sqlite3
-    from sqlalchemy import create_engine
-    from app.routers import backup
-    from test_backup import _make_vorrat_sqlite_file
-    target, old = tmp_path / "inventory.db", tmp_path / "legacy.db"
-    _make_vorrat_sqlite_file(target, "current")
-    _make_vorrat_sqlite_file(old, "legacy")
-    # Even identity-shaped tables in a malicious inventory backup cannot
-    # create accounts or revive sessions in the separate identity database.
-    with sqlite3.connect(old) as db:
-        db.execute("CREATE TABLE users (username TEXT, password_hash TEXT, is_admin INTEGER)")
-        db.execute("INSERT INTO users VALUES ('attacker', 'forged', 1)")
-        db.execute("CREATE TABLE sessions (token_hash TEXT)")
-        db.execute("INSERT INTO sessions VALUES ('revoked')")
-    monkeypatch.setattr(settings, "database_url", f"sqlite:///{target}")
-    engine = create_engine(f"sqlite:///{target}")
-    monkeypatch.setattr(backup, "engine", engine)
-    token = client.cookies.get(auth.cookie_name())
-    assert client.post("/api/backup/restore", files={"file": ("legacy.db", old.read_bytes())}).status_code == 200
-    assert client.get("/api/auth/session").json()["user"]["username"] == "administrator"
-    with auth.AuthSession() as db:
-        assert db.scalar(select(auth.User).where(auth.User.username == "attacker")) is None
-        assert db.get(auth.Session, "revoked") is None
-    assert client.post("/api/auth/logout").status_code == 204
-    client.cookies.set(auth.cookie_name(), token)
-    assert client.get("/api/auth/session").status_code == 401
-    engine.dispose()
-
 
 def test_csrf_is_bound_to_each_session(client):
     first = client.headers["X-CSRF-Token"]

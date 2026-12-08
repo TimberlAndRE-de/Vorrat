@@ -9,7 +9,7 @@ The independent v1.3.0 release is under development; it is not released or
 production-ready. Authentication and administrator-managed household accounts are integrated;
 scoped integration tokens and API/media/proxy hardening are implemented on the
 issue #2 review branch. Public
-exposure remains unsupported until the secure API review, actual platform acceptance and backup/restore work
+exposure remains unsupported until the secure API review, actual platform acceptance and external backup/recovery acceptance
 under issue #3 are independently verified. Use a trusted private
 network, firewall or VPN. HTTPS is required by default, including for sign-in.
 Container publishing is pending issue #5; build locally for now.
@@ -25,7 +25,7 @@ for token scopes, media limits, Synology configuration and recovery precautions.
 - Open Food Facts product lookup and locally stored product photos
 - Consumption and waste history with undo for supported actions
 - Shopping lists with a low-stock shortcut, categories and locations
-- CSV stock import/export and in-app database plus photo backup/restore
+- CSV stock import/export; external whole-volume backups and offline recovery
 - Local administrator bootstrap, login, password changes and administrator-managed users
 - Named, expiring read-only integration tokens for n8n inventory/statistics/expiry workflows
 - German and English translations, light and dark themes
@@ -79,11 +79,13 @@ Persist the whole `/data` directory:
 | --- | --- |
 | `/data/vorrat.db` | SQLite inventory, settings, shopping lists and history |
 | `/data/uploads` | Uploaded and cached product images |
-| `/data/auth.db` | Separate account, session and login-limit database (not in app backups) |
+| `/data/auth.db` | Separate accounts, sessions, integration tokens and login limits |
 
 Before upgrading, stop the old container and back up the entire data directory,
 including any SQLite journal/WAL files. Keep the old image and an untouched copy
-of the backup. In-app backups from Settings supplement this offline backup.
+of the backup. There are no in-app backup or restore endpoints or controls.
+See [external backups and offline recovery](docs/external-backups.md) for the
+consistent whole-volume procedure, revocation and legacy archive recovery.
 Never run two application containers against the same SQLite database.
 
 For an existing v1.2.0 standalone installation, reuse its existing volume or bind
@@ -97,9 +99,8 @@ shopping lists, consumption history, settings and photos.
 Authentication adds its separate identity store without rewriting inventory tables.
 Existing v1.2.0 inventory remains shared by every account; nobody claims ownership
 of old records. After upgrading, run the local initial-administrator command.
-In-app backups deliberately exclude users/sessions: restoring a legacy inventory
-cannot disable login or revive a revoked session. Back up `auth.db` separately
-while stopped. Before starting after a full offline restore, revoke all sessions and integration tokens
+External backups must include both databases and media in the same cold capture.
+Before starting after a full offline restore, revoke all sessions and integration tokens
 as described in [authentication recovery](docs/authentication.md#backup-and-recovery).
 
 The entrypoint runs `alembic upgrade head` before starting the server and exits
@@ -191,7 +192,9 @@ uv run backend/scripts/check_image_deps.py vorrat:local
 On an isolated running test instance, run
 `BASE=http://localhost:8099 backend/scripts/smoke_test.sh` (Bash, curl and jq).
 Set `SMOKE_USERNAME` and `SMOKE_PASSWORD` to a disposable administrator.
-The smoke suite changes data and exercises restore; never target production.
+The smoke suite changes disposable data; never target production. CI separately
+checks cold whole-volume capture and offline recovery with synthetic identities,
+media and explicit credential revocation.
 CI also scans the built image with Trivy for fixable HIGH and CRITICAL findings.
 See [migration verification notes](docs/independent-runtime-verification.md) for
 SDK follow-up work and the limits of compatibility testing.

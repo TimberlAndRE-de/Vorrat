@@ -7,7 +7,7 @@
   "tokenInventory": "Inventory: products, stock, categories and locations",
   "tokenStatistics": "Statistics",
   "tokenExpiry": "Expiry information",
-  "tokenScopeHint": "No writes, images, identities or backups. Select only what the integration needs.",
+  "tokenScopeHint": "No writes, images or identities. Select only what the integration needs.",
   "tokenSecretOnce": "Copy this secret now. It will never be shown again.",
   "tokenRevoke": "Revoke token",
   "tokenRevokeConfirm": "Revoke this token permanently?",
@@ -462,10 +462,6 @@
     "placeholders": { "error": { "type": "String" } }
   },
   "uploadInProgress": "Uploading… this can take a few minutes on a slow connection. Don't close the app.",
-  "couldNotRestore": "Could not restore: {error}",
-  "@couldNotRestore": {
-    "placeholders": { "error": { "type": "String" } }
-  },
   "serverUrlDescription": "Server URL. Leave blank when the web app is served by this server. Native apps and local dev need the full URL, e.g. http://192.168.1.20:8099",
   "serverUrlLabel": "Server URL",
   "barcodeScanningTitle": "Barcode scanning",
@@ -480,14 +476,6 @@
   "importCsvTitle": "Import stock (CSV)",
   "importCsvSubtitle": "Add stock from a spreadsheet in the same format as the export",
   "exportConsumptionLogCsvTitle": "Export consumption/waste log (CSV)",
-  "downloadBackupTitle": "Download backup",
-  "downloadBackupSubtitle": "Save a full snapshot of the database",
-  "restoreBackupTitle": "Restore from file",
-  "restoreBackupSubtitle": "Replace all current data with a backup file",
-  "restoreBackupConfirmTitle": "Restore backup?",
-  "restoreBackupConfirmBody": "This replaces all current data with the contents of the selected file. This cannot be undone.",
-  "restoreBackupButton": "Restore",
-  "restoreBackupSuccess": "Backup restored",
   "importResultTitle": "Import complete",
   "importedCount": "{count, plural, =0{No rows imported.} =1{1 row imported.} other{{count} rows imported.}}",
   "@importedCount": {
@@ -625,7 +613,6 @@
   "settingsPreferencesSection": "Preferences",
   "settingsManageSection": "Manage",
   "settingsDataSection": "Data",
-  "settingsBackupSection": "Backup",
   "pickDateLabel": "Pick date",
   "bestBeforeSectionLabel": "Best-before",
   "batchesHeading": "Batches",

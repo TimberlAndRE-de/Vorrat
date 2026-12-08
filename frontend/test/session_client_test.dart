@@ -123,10 +123,9 @@ void main() {
       await api.login('admin', 'long-password-for-test');
       await api.createLocation('Pantry');
       await api.importStockCsv('name,amount\nRice,1');
-      await api.restoreBackup([1, 2], 'backup.zip');
       await api.uploadProductImage(1, bytes: [1, 2], filename: 'photo.png');
       await api.loadImage('/uploads/photo.png');
-      await api.download(api.backupDownloadUrl());
+      await api.download(api.exportStockCsvUrl());
       for (final request in requests.skip(1)) {
         expect(request.headers['Cookie'], '__Host-vorrat_session=opaque');
         if (request.method == 'POST') {

@@ -301,12 +301,7 @@ class ApiClient extends ChangeNotifier {
   /// (#233). [checkHealth] keeps its own shorter, self-contained timeout.
   static const Duration _timeout = Duration(seconds: 15);
 
-  /// Uploads are user-initiated transfers, not interactive requests: a backup
-  /// restore may be up to 500 MB (the backend's `_MAX_RESTORE_BYTES`) over
-  /// household WiFi to a Raspberry Pi, and the server-side validation and file
-  /// swap follow the upload. Under [_timeout] the client gave up while the
-  /// server went on to finish, reporting a *successful* restore as failed and
-  /// inviting a retry on top of an in-flight one (#335).
+  /// CSV imports and image uploads allow time for bounded user transfers.
   static const Duration _uploadTimeout = Duration(minutes: 10);
 
   // An empty server URL uses the web app origin. Native apps and local
@@ -634,22 +629,6 @@ class ApiClient extends ChangeNotifier {
           .timeout(_uploadTimeout),
     );
     return StockImportResult.fromJson(jsonDecode(res.body));
-  }
-
-  /// Same approach as [exportStockCsvUrl] -- downloaded by opening the URL
-  /// directly (server sets Content-Disposition) rather than fetched here.
-  Uri backupDownloadUrl() {
-    final uri = _uri('/api/backup');
-    return uri.hasScheme ? uri : Uri.base.resolveUri(uri);
-  }
-
-  /// Uploads a backup file to replace the live database. Sent as multipart
-  /// (unlike [importStockCsv]'s plain body) because the backend reads it via
-  /// FastAPI's UploadFile, and the payload is binary, not text.
-  Future<void> restoreBackup(List<int> bytes, String filename) async {
-    final request = http.MultipartRequest('POST', _uri('/api/backup/restore'))
-      ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    await _multipart(request);
   }
 
   Future<AppSettingsData> getSettings() async {

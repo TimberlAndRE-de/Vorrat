@@ -342,26 +342,6 @@ def test_remote_redirect_revalidates_and_cannot_downgrade_https(monkeypatch, tmp
     assert len(calls) == 1
 
 
-def test_inventory_restore_cannot_revive_token_state(client, tmp_path, monkeypatch):
-    from app.routers import backup
-    from test_backup import _make_vorrat_sqlite_file
-    from sqlalchemy import create_engine
-    token = create_token(client)
-    assert client.delete(f"/api/auth/tokens/{token['id']}").status_code == 204
-    target, old = tmp_path / 'inventory.db', tmp_path / 'forged.db'
-    _make_vorrat_sqlite_file(target, 'current')
-    _make_vorrat_sqlite_file(old, 'old')
-    with sqlite3.connect(old) as db:
-        db.execute('CREATE TABLE integration_tokens (secret_hash TEXT, revoked_at INTEGER)')
-        db.execute('INSERT INTO integration_tokens VALUES (?, NULL)', (auth.digest(token['secret']),))
-    monkeypatch.setattr(settings, 'database_url', f'sqlite:///{target}')
-    engine = __import__('sqlalchemy').create_engine(f'sqlite:///{target}')
-    monkeypatch.setattr(backup, 'engine', engine)
-    assert client.post('/api/backup/restore', files={'file': ('forged.db', old.read_bytes())}).status_code == 200
-    headers = bearer(client, token)
-    assert client.get('/api/expiry', headers=headers).status_code == 401
-    engine.dispose()
-
 
 def test_every_existing_api_method_has_an_explicit_policy():
     from app.authorization import policy

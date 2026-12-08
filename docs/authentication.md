@@ -51,7 +51,7 @@ The server fails startup if initialization fails or these invariants fail.
 The original unversioned schema is identity v1. Issue #2 migrates it atomically
 to explicit identity schema v2, adding hashed integration tokens and preserving
 existing users/sessions. Future schema versions must migrate independently of
-inventory restore and are rejected by older applications.
+external offline recovery and are rejected by older applications.
 
 Inventory remains in /data/vorrat.db and photos in /data/uploads. The existing
 Alembic chain and inventory models are unchanged. Existing v1.2.0 data gains no
@@ -90,7 +90,7 @@ Every request checks current account status and the server-side session row.
 Logout deletes the current session; logout-all deletes every session for that
 account. Sessions survive an ordinary server restart. Already authorized requests
 may finish while another request logs out; issue #3 must coordinate in-flight
-inventory work with restore. No refresh token or stateless JWT is used.
+inventory work. No refresh token or stateless JWT is used.
 
 ## Login throttling and failures
 
@@ -115,7 +115,8 @@ at a proxy or tracing layer without redaction.
 The default boundary protects every /api path and uploaded image, including
 unknown future API paths. Only GET /api/health and POST /api/auth/login are public.
 The Flutter shell/assets remain public so a user can reach the login screen.
-API docs/OpenAPI and backup/restore are administrator-only. Private responses,
+API docs/OpenAPI are administrator-only. Backup/restore routes have been removed
+under revised Issue #3. Private responses,
 including failures and media, use private, no-store and Vary: Cookie, Origin.
 
 The Flutter app restores browser sessions before rendering inventory, resets
@@ -141,28 +142,22 @@ and preserve Host/X-Forwarded-Proto. Do not set wildcard proxy trust.
 
 ## Backup and recovery
 
-Backup download and restore require administrator cookies and restore also
-requires CSRF. Application backups contain inventory/photos only. A legacy or
-forged inventory DB, even one containing users/sessions-shaped tables, cannot
-replace the independent identity store or revive a revoked identity session.
-This establishes issue #3's identity invariant without claiming its full staged
-restore, concurrency, integrity or rollback implementation is finished.
-
-Offline operator backups must include auth.db separately and be kept private.
-Stop the application before copying its data files, including SQLite journal/WAL
-files. After restoring a full offline identity backup, revoke all sessions
-before starting the service; otherwise old session rows could be restored:
+The complete persistent volume, including both inventory and identity databases,
+must be captured consistently while the application is stopped. Restoring an
+identity snapshot can revive sessions and tokens unless they are explicitly
+revoked before network exposure. Run the existing local command against the
+isolated restored volume, with the same identity configuration and no server:
 
 ```sh
-# Run with the same /data mount and identity configuration as the server:
-docker compose run --rm --entrypoint python vorrat -m app.auth_admin revoke-sessions
+docker run --rm --network none -v RECOVERY_VOLUME:/data \
+  --entrypoint python REVIEW_IMAGE -m app.auth_admin revoke-credentials
 ```
 
-The local revoke-credentials command invalidates sessions and integration tokens
-without changing passwords or inventory. revoke-sessions remains session-only. If
-administrator credentials are lost, recover through the trusted host and an
-untouched offline identity backup; no remote recovery or public reset is exposed.
-Secure archive staging, concurrent database swaps and rollback remain in issue #3.
+This retains users, passwords and token metadata. The older `revoke-sessions`
+command is session-only and insufficient for full recovery. See
+[external backup and offline recovery](external-backups.md) for integrity,
+permissions, isolation, legacy inventory archives and rollback. No remote reset,
+backup or restore endpoint is exposed. The old in-app archive plan is superseded.
 
 ## Validation and remaining limitations
 
@@ -170,7 +165,8 @@ See the PR for the final commit and hosted CI status. Local validation uses
 Flutter 3.44.0 / Dart 3.12.0 and Alpine Python 3.12.16 on linux/amd64. Tests cover
 anonymous/role boundaries, cookie flags, session rotation/revocation/timeouts,
 CSRF/origins, durable/concurrent rate limits, bootstrap and last-admin races,
-password changes, private media and hostile legacy-restore identity isolation.
+password changes and private media. Current removed-route and external recovery
+regressions are described in external-backups.md.
 Frontend tests cover English/German forms, validation, account visibility,
 credential propagation across all request types, origin isolation, session-loss
 navigation and stale login responses. Existing inventory tests remain enabled.
@@ -194,7 +190,7 @@ is unrelated. Public deployment must wait for issues #2/#3 and security review.
   identity file is owned by that UID with mode 0600.
 - Real disposable container tests pass local CLI bootstrap, cookie login,
   missing-CSRF rejection, administration, logout, authenticated image/CSV and
-  backup/restore smoke checks. Sessions persist across restart and are rejected
+  then-existing backup/restore smoke checks (removed by revised Issue #3). Sessions persist across restart and are rejected
   after the local revoke-sessions command.
 - The representative v1.2.0 fixture retains all rows in all nine inventory
   tables and the image hash after startup; anonymous inventory access is denied.
