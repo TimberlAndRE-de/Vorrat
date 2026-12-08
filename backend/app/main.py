@@ -16,7 +16,6 @@ from app.routers import integration_tokens, expiry
 from app.routers import authentication
 from app.config import settings as app_settings
 from app.routers import (
-    backup,
     barcode,
     categories,
     consumption_log,
@@ -85,7 +84,6 @@ app.include_router(settings.router)
 app.include_router(consumption_log.router)
 app.include_router(stats.router)
 app.include_router(shopping_list.router)
-app.include_router(backup.router)
 
 
 @app.get("/api/health")

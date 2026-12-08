@@ -33,8 +33,6 @@ SESSION_ROUTES = [
     (rf"/api/stock/(?:{ID}/consume|undo/{ID})", {"POST"}, "member"),
     (r"/api/shopping-list/done", {"DELETE"}, "member"),
     (r"/api/shopping-list/add-low-stock", {"POST"}, "member"),
-    (r"/api/backup", {"GET"}, "admin"),
-    (r"/api/backup/restore", {"POST"}, "admin"),
     (r"/(?:docs|redoc|openapi.json|docs/oauth2-redirect)", {"GET"}, "admin"),
     (r"/uploads/[^/]+", {"GET", "HEAD"}, "member"),
 ]

@@ -2,7 +2,8 @@
 
 Review implementation based on develop b0a0ac2525cdc57e3535df06886a043078189e40
 and the independent review of PR #10 at dd066f6. Version stays 1.2.0. This work
-does not authorize production deployment or close the staged-restore work in #3.
+does not authorize production deployment. Revised Issue #3 removes web archives;
+see [external backups and offline recovery](external-backups.md).
 
 ## Explicit authorization and wire paths
 
@@ -61,7 +62,8 @@ shelf life), excludes does-not-spoil products, and exposes no price or media byt
 Existing inventory endpoints retain their established pagination/filter behavior.
 
 No token can access mutations, user/token administration, sessions/login/logout,
-identity files, backup/restore, docs, settings, barcode/OFF lookups, CSV or media.
+identity files, docs, settings, barcode/OFF lookups, CSV or media. Removed backup
+paths remain denied for every credential type.
 Those exclusions apply even to a token with all scopes. Health checks should omit
 Authorization. Secrets are accepted only in the Authorization header, never URL
 parameters or cookies. A bearer request containing either browser-session cookie
@@ -106,9 +108,8 @@ Animations within these bounds remain animated. Uploaded bytes are read in
 
 JSON requests are capped at 64 KiB, authentication requests at 8 KiB, CSV imports
 at 10 MiB, and image multipart bodies at 10 MiB plus 64 KiB for the envelope.
-The existing restore cap remains 500 MiB plus a bounded multipart envelope; this
-does not replace issue #3's archive validation. Streamed/chunked requests receive
-the same limits. Authentication precedes body parsing for private requests.
+There is no restore body exception or archive parser. Streamed/chunked requests
+receive the same limits. Authentication precedes body parsing for private requests.
 
 Private media is opened once, rejects symlinks/non-regular files and traversal,
 and the same bounded descriptor bytes are validated and sent. It cannot reopen
@@ -214,7 +215,7 @@ supplied Host via X-Forwarded-Host or use $http_x_forwarded_for. If a DSM build
 cannot produce this contract, stop and use a separately controlled proxy;
 do not loosen application validation. Where available set proxy send/read
 timeouts to 600 seconds. Proxy body limits must accommodate legitimate uploads
-without exceeding the application limits; secure archive staging remains #3.
+without exceeding the application limits; there is no web archive transfer.
 
 Make one controlled request to https://inventory.example.com/api/health. It
 initially returns 400 for untrusted forwarding. Inspect the corresponding
@@ -251,26 +252,20 @@ phone camera scanning. No production data was used for local validation here.
 
 ## Coordination with issue #3
 
-Inventory restores cannot replace the independent identity/token store. Tests
-include a forged inventory backup with integration_tokens rows; revoked tokens
-stay revoked. Full offline identity restores could roll back revocations: while
-the application is stopped, restore the files and run the local
-python -m app.auth_admin revoke-credentials command with the same /data/config
-before starting it. This revokes sessions AND all integration tokens, retaining
-token metadata. The older revoke-sessions command remains session-only.
+Revised Issue #3 supersedes the internal archive/staged-restore plan. All backup
+and restore routes, archive processing and UI controls are removed. Authentication
+and integration-token boundaries remain unchanged. See [external backups and
+offline recovery](external-backups.md) for complete `/data` capture while stopped,
+isolated integrity validation, mandatory local `revoke-credentials` before network
+exposure, legacy archive salvage and rollback. No live database swap is supported.
 
-Archive member/SQLite integrity validation, fully staged photo/database swaps,
-in-flight inventory-reader/writer coordination and rollback remain #3. Request
-authentication and UI stale-response rejection do not make those operations
-atomic. No issue is closed by this change.
-
-## Validation and limits
+## Historical Issue #2 validation and limits
 
 Final local regression results (2026-12-08): 323 backend tests and 115 Flutter
 tests passed; strict Flutter analysis and complete EN/DE localization checks
 passed. Frozen dependency consistency/import checks, production Docker build,
 all 34 image/lock dependency comparisons, authenticated smoke tests (including
-existing backup round-trip), and the real TLS proxy suite passed. The original
+then-existing backup round-trip, now removed), and the real TLS proxy suite passed. The original
 v1.2.0 fixture retained all nine inventory tables and its upload after startup.
 Trivy 0.77.0 reported zero HIGH/CRITICAL vulnerabilities under the existing CI
 policy (`--ignore-unfixed`). Application version remains 1.2.0. Backend warnings
@@ -290,4 +285,5 @@ Pillow is a new bounded decoder dependency, so future parser/library CVEs still
 need routine locked updates and image scans. Body/decoder limits are finite, not
 a complete multi-tenant DoS defense. Native Android/iOS builds, actual DSM/Docker
 20.10.3, a real user's volume and camera devices remain unverified. Independent
-security review and #3 must finish before public access or deployment approval.
+security review and physical external recovery acceptance must finish before
+public access or deployment approval.

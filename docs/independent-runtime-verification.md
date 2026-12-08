@@ -1,3 +1,7 @@
+> Historical runtime-migration report. The then-existing web backup/restore
+> checks below were removed by revised Issue #3. Current external persistence
+> and recovery procedures are in [external-backups.md](external-backups.md).
+
 # Independent runtime verification
 
 Historical report for issue #4, before authentication. Current access controls

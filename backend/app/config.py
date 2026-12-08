@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     # Local development uses a relative path; the container persists uploads
     # under /data/uploads through its UPLOADS_DIR environment variable.
     uploads_dir: str = "uploads"
-    # Kept outside inventory backups: restores must never roll back identities.
+    # Separate identity store; external cold backups must capture both databases.
     auth_database_url: str = "sqlite:///./auth.db"
     auth_cookie_secure: bool = True
     auth_allowed_origins: list[str] = []

@@ -27,8 +27,6 @@ class BodyLimits:
             limit = MAX_IMAGE_BYTES + 65536  # multipart envelope, independent of file cap
         elif path == "/api/stock/import.csv":
             limit = 10 * 1024 * 1024
-        elif path == "/api/backup/restore":
-            limit = 500 * 1024 * 1024 + 65536  # existing archive limit; #3 owns validation
         headers = dict(scope["headers"])
         try:
             size = int(headers.get(b"content-length", b"0"))
