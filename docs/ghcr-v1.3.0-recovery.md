@@ -133,8 +133,11 @@ After independent review, a **separate owner decision** would authorize:
    for inspection before the protected write approval.
 7. An independent reviewer inspects the run and explicitly approves the protected
    environment. The write job downloads the original artifact **again**, repeats
-   every verification against live state and the approval variables, then copies
-   the verified existing base by **manifest digest**. It never uploads/replaces
+   every verification against live state and the approval variables, then promotes
+   the verified existing base by **manifest digest**. Since every blob already
+   exists in the same package, it PUTs only the identical pinned manifest bytes
+   to the two allowed alias paths. Authenticated writes reject all redirects;
+   recovery uses no Skopeo/blob-copy/config-upload path. It never uploads/replaces
    v1.3.0-amd64 and never rebuilds. Existing matching version aliases are skipped;
    an existing mismatching v1.3.0 aborts before writes. Only missing v1.3.0 is
    created. Latest is processed last, skipped if already identical and rejected
@@ -147,7 +150,7 @@ After independent review, a **separate owner decision** would authorize:
 
 Only the recovery write job gets packages:write; both use contents/actions read,
 and the preflight gets packages:read. Authentication is short-lived GITHUB_TOKEN
-with temporary auth files. No PAT, package-visibility change, tag rewrite or
+without persistent registry login files. No PAT, package-visibility change, tag rewrite or
 TIMBERHOME access is needed. Idempotent matching-alias handling supports a later
 explicitly approved retry if interrupted between alias creation and latest;
 it is not an automatic retry. A registry timeout can leave an uncertain completed
@@ -183,7 +186,7 @@ temporary certificate; production public-DNS/TLS checks remain enabled.
 All existing backend/frontend, strict analysis/localization, Docker dependency/
 Trivy/health/smoke, migration, external recovery and HTTPS proxy checks remain.
 Local validation on 2026-12-08 passed: 329 backend tests, 117 frontend tests and
-58 release/redirect/recovery policy tests; strict Flutter analysis/localization,
+59 release/redirect/recovery policy tests; strict Flutter analysis/localization,
 Actionlint, Docker build/health/dependency checks (all 34 locked packages),
 Trivy 0.77.0 (zero HIGH/CRITICAL under the unchanged ignore-unfixed policy),
 authenticated image/CSV smoke, legacy migration, external recovery and real HTTPS

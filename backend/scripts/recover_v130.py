@@ -11,7 +11,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-from publish_verified_image import Registry, NoRedirect, IMAGE, registry_transport
+from publish_verified_image import Registry, NoRedirect, IMAGE
 from registry_blobs import download_blob, MAX_LAYER
 from release_policy import REPOSITORY, version
 from verify_release_image import archive_check, config_check, manifest_check
@@ -212,12 +212,10 @@ def main():
         raw = verify_existing(registry, root)
         pending = alias_plan(registry, raw)
         if os.environ.get('RECOVERY_MODE') == 'publish':
-            authfile = str(root / 'registry-auth.json')
-            registry_transport(['skopeo', 'login', '--authfile', authfile, '--username', os.environ['GITHUB_ACTOR'],
-                                '--password-stdin', 'ghcr.io'], input=os.environ['GHCR_TOKEN'].encode())
             def copy(source, destination):
-                registry_transport(['skopeo', 'copy', '--authfile', authfile, '--preserve-digests',
-                                    'docker://' + source, 'docker://' + destination])
+                if source != IMAGE + '@' + MANIFEST or destination not in (IMAGE + ':' + TAG, IMAGE + ':latest'):
+                    raise ValueError('Unexpected recovery destination')
+                registry.put_recovery_alias(destination.rsplit(':', 1)[1], raw, MANIFEST)
             recover_aliases(registry, raw, copy)
         elif os.environ.get('RECOVERY_MODE') != 'verify':
             raise ValueError('Explicit recovery mode required')

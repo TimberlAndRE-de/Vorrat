@@ -139,6 +139,24 @@ class BlobTests(unittest.TestCase):
                 registry_transport(['skopeo', 'copy'])
         self.assertNotIn('secret', str(error.exception))
 
+    def test_recovery_writes_only_fixed_alias_manifests_without_redirects(self):
+        registry = Registry.__new__(Registry)
+        registry.token, registry.client = 'synthetic', Mock()
+        data = b'verified manifest bytes'
+        registry.client.open.return_value = Response(status=201, **{'Docker-Content-Digest': sha(data)})
+        registry.put_recovery_alias('v1.3.0', data, sha(data))
+        request = registry.client.open.call_args.args[0]
+        self.assertEqual(request.method, 'PUT')
+        self.assertEqual(request.full_url, 'https://ghcr.io/v2/timberlandre-de/vorrat/manifests/v1.3.0')
+        self.assertEqual(request.data, data)
+        with self.assertRaises(ValueError):
+            registry.put_recovery_alias('v1.3.0-amd64', data, sha(data))
+        with self.assertRaises(ValueError):
+            registry.put_recovery_alias('latest', data, sha(b'different'))
+        registry.client.open.side_effect = ValueError('Registry credential redirect rejected')
+        with self.assertRaises(ValueError):
+            registry.put_recovery_alias('latest', data, sha(data))
+
 
 class RecoveryTests(unittest.TestCase):
     def setUp(self):

@@ -76,6 +76,22 @@ class Registry:
             return download_blob(f'https://ghcr.io/v2/{NAME}/blobs/{digest}', digest,
                                  authorization='Bearer ' + self.token, sink=sink, limit=limit)
 
+    def put_recovery_alias(self, name, raw, digest):
+        # Same-package aliases require only the already-verified manifest bytes;
+        # never upload/copy blobs or allow redirected authenticated writes.
+        if name not in {'v1.3.0', 'latest'} or len(raw) > MAX_METADATA or 'sha256:' + hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('Invalid recovery alias request')
+        request = urllib.request.Request(f'https://ghcr.io/v2/{NAME}/manifests/{name}', data=raw, method='PUT',
+            headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': DOCKER_MANIFEST})
+        try:
+            with self.client.open(request, timeout=30) as response:
+                if response.status != 201 or response.headers.get('Docker-Content-Digest') != digest:
+                    raise ValueError('Unexpected alias write result')
+                if len(response.read(MAX_METADATA + 1)) > MAX_METADATA:
+                    raise ValueError('Alias response too large')
+        except Exception:
+            raise ValueError('Recovery alias write failed; verify registry state before retrying') from None
+
 
 def require_absent(registry, tags):
     for tag in tags:
