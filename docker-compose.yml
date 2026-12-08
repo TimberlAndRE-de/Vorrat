@@ -7,7 +7,7 @@ services:
       - "8099:8099"
     volumes:
       - vorrat-data:/data
-    restart: unless-stopped
+    restart: "no"
 
 volumes:
   vorrat-data:
