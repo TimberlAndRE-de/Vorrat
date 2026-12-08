@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import urllib.error
@@ -11,8 +12,19 @@ from pathlib import Path
 
 from release_policy import IMAGE, main as approve_again, version
 from verify_release_image import DOCKER_MANIFEST, archive_check, config_check, manifest_check
+from registry_blobs import download_blob, MAX_METADATA
 
 NAME = 'timberlandre-de/vorrat'
+
+
+def registry_transport(command, *, input=None):
+    # Skopeo failures can include signed CDN URLs: never forward its diagnostics.
+    try:
+        result = subprocess.run(command, input=input, capture_output=True, timeout=600)
+        if result.returncode:
+            raise RuntimeError('Registry transport failed')
+    except Exception:
+        raise RuntimeError('Registry transport failed; no diagnostic URLs logged') from None
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -21,16 +33,25 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Registry:
-    def __init__(self, actor, password):
+    def __init__(self, actor, password, *, write=True):
         self.client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         basic = base64.b64encode(f'{actor}:{password}'.encode()).decode()
         request = urllib.request.Request(
-            f'https://ghcr.io/token?service=ghcr.io&scope=repository:{NAME}:pull,push',
+            f'https://ghcr.io/token?service=ghcr.io&scope=repository:{NAME}:' + ('pull,push' if write else 'pull'),
             headers={'Authorization': 'Basic ' + basic})
         with self.client.open(request, timeout=30) as response:
-            self.token = json.load(response)['token']
+            raw = response.read(MAX_METADATA + 1)
+            if len(raw) > MAX_METADATA:
+                raise ValueError('Authentication metadata too large')
+            self.token = json.loads(raw)['token']
 
     def get(self, suffix):
+        if suffix.startswith('blobs/'):
+            digest = suffix[6:]
+            return download_blob(f'https://ghcr.io/v2/{NAME}/blobs/{digest}', digest,
+                                 authorization='Bearer ' + self.token)
+        if not re.fullmatch(r'manifests/(?:[A-Za-z0-9_.-]+|sha256:[a-f0-9]{64})', suffix):
+            raise ValueError('Unexpected registry operation')
         request = urllib.request.Request(f'https://ghcr.io/v2/{NAME}/{suffix}', headers={
             'Authorization': 'Bearer ' + self.token, 'Accept': DOCKER_MANIFEST})
         try:
@@ -42,10 +63,18 @@ class Registry:
         except urllib.error.HTTPError as error:
             # Permission, transport and malformed responses are NOT absence.
             if error.code == 404:
-                errors = json.loads(error.read()).get('errors', [])
+                raw = error.read(MAX_METADATA + 1)
+                if len(raw) > MAX_METADATA:
+                    raise ValueError('Registry metadata too large') from None
+                errors = json.loads(raw).get('errors', [])
                 if errors and all(e.get('code') in {'MANIFEST_UNKNOWN', 'NAME_UNKNOWN'} for e in errors):
                     return None
             raise RuntimeError('Registry read failed; refusing publication') from None
+
+    def download_layer(self, digest, path, limit):
+        with open(path, 'wb') as sink:
+            return download_blob(f'https://ghcr.io/v2/{NAME}/blobs/{digest}', digest,
+                                 authorization='Bearer ' + self.token, sink=sink, limit=limit)
 
 
 def require_absent(registry, tags):
@@ -97,18 +126,17 @@ def main():
             raise ValueError('Refusing latest downgrade or repeat release')
     with tempfile.TemporaryDirectory() as directory:
         authfile = str(Path(directory) / 'auth.json')
-        subprocess.run(['skopeo', 'login', '--authfile', authfile, '--username', os.environ['GITHUB_ACTOR'],
-                        '--password-stdin', 'ghcr.io'], input=os.environ['GHCR_TOKEN'].encode(), check=True,
-                       stdout=subprocess.DEVNULL)
+        registry_transport(['skopeo', 'login', '--authfile', authfile, '--username', os.environ['GITHUB_ACTOR'],
+                            '--password-stdin', 'ghcr.io'], input=os.environ['GHCR_TOKEN'].encode())
 
         def copy(source, destination):
-            subprocess.run(['skopeo', 'copy', '--authfile', authfile, '--preserve-digests',
-                            'docker://' + source, 'docker://' + destination], check=True)
+            registry_transport(['skopeo', 'copy', '--authfile', authfile, '--preserve-digests',
+                                'docker://' + source, 'docker://' + destination])
 
         require_absent(registry, [tag + '-amd64', tag])
-        subprocess.run(['skopeo', 'copy', '--authfile', authfile, '--format', 'v2s2',
-                        '--dest-compress-format', 'gzip', 'docker-archive:verified-image.tar',
-                        'docker://' + IMAGE + ':' + tag + '-amd64'], check=True)
+        registry_transport(['skopeo', 'copy', '--authfile', authfile, '--format', 'v2s2',
+                            '--dest-compress-format', 'gzip', 'docker-archive:verified-image.tar',
+                            'docker://' + IMAGE + ':' + tag + '-amd64'])
         raw = registry.get('manifests/' + tag + '-amd64')
         manifest_check(raw, expected['config_digest'])
         config_raw = registry.get('blobs/' + expected['config_digest'])

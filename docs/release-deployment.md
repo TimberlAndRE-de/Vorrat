@@ -1,5 +1,9 @@
 # Release pipeline and staged Synology deployment
 
+For the first real v1.3.0 partial publication and proposed reviewed recovery, see
+[GHCR redirect failure and exact recovery procedure](ghcr-v1.3.0-recovery.md).
+Do not rerun the immutable old publisher or overwrite existing version tags.
+
 Issue #5 prepares release infrastructure; it does not authorize a release or
 deployment. The release candidate is versioned **1.3.0**. Issues #1–#5 and independent
 reviews of PRs #9–#13 are integrated into develop. See the [release preparation
