@@ -410,7 +410,7 @@
   "@couldNotRestore": {
     "placeholders": { "error": { "type": "String" } }
   },
-  "serverUrlDescription": "Server URL. Leave blank when running inside Home Assistant (same-origin via Ingress). Native apps and local dev need the full URL, e.g. http://192.168.1.20:8099",
+  "serverUrlDescription": "Server URL. Leave blank when the web app is served by this server. Native apps and local dev need the full URL, e.g. http://192.168.1.20:8099",
   "serverUrlLabel": "Server URL",
   "barcodeScanningTitle": "Barcode scanning",
   "barcodeScanningSubtitle": "Show the Scan tab and camera scan buttons",
@@ -464,7 +464,7 @@
   "scanQrTitle": "Scan server QR code",
 
   "cameraUnsupported": "Scanning is not supported on this device.",
-  "cameraInsecureOrigin": "Barcode scanning needs a secure connection. Open Vorrat over HTTPS or through Home Assistant, or install the app.",
+  "cameraInsecureOrigin": "Barcode scanning needs a secure connection. Open Vorrat over HTTPS, or install the app.",
   "cameraPermissionDenied": "Camera permission denied. Allow camera access to scan barcodes.",
   "cameraGenericError": "Could not start the camera.",
   "cameraUnavailable": "Scanning is unavailable right now.",

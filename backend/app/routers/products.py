@@ -299,10 +299,7 @@ async def upload_product_image(
     # pasted external image_url), and only after the new file is safely
     # written.
     old_url = product.image_url
-    # Leading slash to match how every other path elsewhere in this codebase
-    # is written (e.g. ApiClient._uri's '/api/...' call sites) -- the
-    # frontend's own base-relative resolution strips it before use, the same
-    # way it does for API paths, so this stays correct under HA Ingress.
+    # Store a URL path; the client resolves it against the configured server.
     product.image_url = f"/uploads/{filename}"
     db.commit()
     _delete_local_upload(old_url)

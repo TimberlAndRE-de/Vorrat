@@ -6,12 +6,8 @@ class Settings(BaseSettings):
     off_user_agent: str = "Vorrat/0.1 (+https://github.com/TimberlAndRE-de/Vorrat)"
     off_base_url: str = "https://world.openfoodfacts.org"
     expiring_soon_days: int = 3
-    # Mirrors database_url's pattern: a relative path for local dev, pointed
-    # at the persisted /data volume by an env var in the HA/Docker image (see
-    # vorrat/rootfs/etc/services.d/vorrat/run) so uploaded product photos
-    # survive container recreation the same way the sqlite db does -- unlike
-    # everything else under backend/app/, which is baked into the image and
-    # wiped on every rebuild.
+    # Local development uses a relative path; the container persists uploads
+    # under /data/uploads through its UPLOADS_DIR environment variable.
     uploads_dir: str = "uploads"
 
 

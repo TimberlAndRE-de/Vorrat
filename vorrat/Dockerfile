@@ -26,7 +26,7 @@ RUN uv sync --frozen --no-install-project --no-dev
 FROM alpine:3.23 AS runtime
 
 # Upgrade first so patched Alpine packages (e.g. libssl3, libcurl security
-# fixes released after this BUILD_FROM tag) land in the final image instead
+# fixes released after this base tag) land in the final image instead
 # of whatever was current when the base image was published.
 RUN apk upgrade --no-cache && apk add --no-cache python3
 
@@ -35,6 +35,7 @@ RUN apk upgrade --no-cache && apk add --no-cache python3
 # actually looks for it at runtime.
 WORKDIR /app
 COPY backend/ /app
+COPY LICENSE /app/LICENSE
 COPY --from=backend-builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:${PATH}"
 COPY --from=webbuilder /src/build/web /app/app/static

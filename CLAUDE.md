@@ -2,8 +2,10 @@
 
 Vorrat is a standalone Flutter and FastAPI household inventory application. Use develop for integration and feature branches for changes. Preserve existing data and MIT license notices.
 
-Backend: SQLAlchemy, SQLite, Alembic and uv. Run uv lock --check, uv sync --frozen and uv run pytest in backend/. Frontend: Flutter; run flutter analyze, flutter test and python3 scripts/check_arb_completeness.py in frontend/. Keep German and English localization aligned.
+Backend: SQLAlchemy, SQLite, Alembic and uv. Run uv lock --check, uv sync --frozen and uv run pytest in backend/. Frontend: Flutter 3.44.0 (Dart 3.12.0), aligned with CI and Docker; run flutter analyze, flutter test and python3 scripts/check_arb_completeness.py in frontend/. Keep German and English localization aligned.
 
 Docker: vorrat/Dockerfile builds the web frontend and locked backend dependencies. vorrat/entrypoint.sh migrates the database before starting Uvicorn. Persist /data. Run the CI image dependency check and smoke tests before release.
 
 Do not expose unauthenticated builds publicly. Publishing is paused until the independent release pipeline is ready. See issues #1–#5 for v1.3.0 requirements.
+
+Use the migration fixture only on disposable data volumes. See docs/independent-runtime-verification.md for results, SDK modernization and platform limits. Keep application versions aligned; publishing is handled separately under #5.
