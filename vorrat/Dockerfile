@@ -39,7 +39,7 @@ COPY LICENSE /app/LICENSE
 COPY --from=backend-builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:${PATH}"
 COPY --from=webbuilder /src/build/web /app/app/static
-ENV DATABASE_URL=sqlite:////data/vorrat.db UPLOADS_DIR=/data/uploads
+ENV DATABASE_URL=sqlite:////data/vorrat.db UPLOADS_DIR=/data/uploads AUTH_DATABASE_URL=sqlite:////data/auth.db
 RUN mkdir -p /data
 COPY vorrat/entrypoint.sh /usr/local/bin/vorrat-entrypoint
 RUN chmod +x /usr/local/bin/vorrat-entrypoint

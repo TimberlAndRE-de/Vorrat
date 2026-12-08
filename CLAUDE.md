@@ -6,6 +6,6 @@ Backend: SQLAlchemy, SQLite, Alembic and uv. Run uv lock --check, uv sync --froz
 
 Docker: vorrat/Dockerfile builds the web frontend and locked backend dependencies. vorrat/entrypoint.sh migrates the database before starting Uvicorn. Persist /data. Run the CI image dependency check and smoke tests before release.
 
-Do not expose unauthenticated builds publicly. Publishing is paused until the independent release pipeline is ready. See issues #1–#5 for v1.3.0 requirements.
+Authentication architecture and local bootstrap/recovery are in docs/authentication.md. Preserve the separate identity store across inventory restores. Never add public registration or an authentication bypass for tests. Do not expose review builds publicly before issues #2/#3 and security review. Publishing is paused until the independent release pipeline is ready. See issues #1–#5 for v1.3.0 requirements.
 
 Use the migration fixture only on disposable data volumes. See docs/independent-runtime-verification.md for results, SDK modernization and platform limits. Keep application versions aligned; publishing is handled separately under #5.

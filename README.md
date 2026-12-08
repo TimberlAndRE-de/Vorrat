@@ -6,13 +6,15 @@ SQLAlchemy, SQLite, Alembic and uv. Android, iOS and web clients share one API.
 ## Development status and security
 
 The independent v1.3.0 release is under development; it is not released or
-production-ready. The application currently has no authentication or access
-control, and permits cross-origin API requests. Anyone who can reach the server
-can read and change inventory, upload files, and use backup/restore.
-**Do not expose it publicly until authentication and access control have been
-implemented and verified under issues #1–#3.** Use a trusted private network,
-firewall or private VPN. HTTPS alone does not provide access control.
+production-ready. Authentication and administrator-managed household accounts
+are implemented on the issue #1 branch and require independent review. Public
+exposure remains unsupported until the API/token and backup/restore work under
+issues #2 and #3 is implemented and independently verified. Use a trusted private
+network, firewall or VPN. HTTPS is required by default, including for sign-in.
 Container publishing is pending issue #5; build locally for now.
+
+See [authentication architecture and setup](docs/authentication.md) for first-use
+setup, account/session behavior, API access and recovery precautions.
 
 ## Features
 
@@ -22,6 +24,7 @@ Container publishing is pending issue #5; build locally for now.
 - Consumption and waste history with undo for supported actions
 - Shopping lists with a low-stock shortcut, categories and locations
 - CSV stock import/export and in-app database plus photo backup/restore
+- Local administrator bootstrap, login, password changes and administrator-managed users
 - German and English translations, light and dark themes
 
 See [CSV format](docs/csv-format.md) and
@@ -36,8 +39,21 @@ docker build -f vorrat/Dockerfile -t vorrat:local .
 docker run -d --name vorrat -p 8099:8099 -v vorrat-data:/data vorrat:local
 ```
 
-Open http://localhost:8099 on the host. The server listens on port 8099.
-Use firewall rules to limit access to your trusted network.
+The server listens on port 8099. Put a trusted HTTPS proxy in front of it and
+open its HTTPS URL. Restrict direct access with firewall rules and explicitly
+configure `FORWARDED_ALLOW_IPS` for that proxy. There are no default credentials.
+Create the first administrator locally, then sign in:
+
+```sh
+docker exec -it vorrat python -m app.auth_admin bootstrap
+# Compose alternative:
+docker compose exec vorrat python -m app.auth_admin bootstrap
+```
+
+Passwords are entered without echo. The command refuses to run after the first
+account exists. No public registration or HTTP setup endpoint is available.
+For isolated HTTP development/testing only, explicitly set `AUTH_COOKIE_SECURE=false`;
+this sends credentials over HTTP and must not be used on untrusted networks.
 
 With Docker Compose (or `docker-compose` on older installations):
 
@@ -59,6 +75,7 @@ Persist the whole `/data` directory:
 | --- | --- |
 | `/data/vorrat.db` | SQLite inventory, settings, shopping lists and history |
 | `/data/uploads` | Uploaded and cached product images |
+| `/data/auth.db` | Separate account, session and login-limit database (not in app backups) |
 
 Before upgrading, stop the old container and back up the entire data directory,
 including any SQLite journal/WAL files. Keep the old image and an untouched copy
@@ -72,6 +89,14 @@ project names. For a copied installation, place the database at `/data/vorrat.db
 and its original photos under `/data/uploads`. Test the copy on an isolated port
 before replacing the old container; verify stock, products, categories, locations,
 shopping lists, consumption history, settings and photos.
+
+Authentication adds its separate identity store without rewriting inventory tables.
+Existing v1.2.0 inventory remains shared by every account; nobody claims ownership
+of old records. After upgrading, run the local initial-administrator command.
+In-app backups deliberately exclude users/sessions: restoring a legacy inventory
+cannot disable login or revive a revoked session. Back up `auth.db` separately
+while stopped. Before starting after a full offline restore, revoke all sessions
+as described in [authentication recovery](docs/authentication.md#backup-and-recovery).
 
 The entrypoint runs `alembic upgrade head` before starting the server and exits
 on migration failure. The server replaces the shell process for graceful signal
@@ -94,10 +119,16 @@ Environment names are case-insensitive. Existing variables remain supported.
 | `UPLOADS_DIR` | `/data/uploads` | Persistent image directory |
 | `OFF_USER_AGENT` | `Vorrat/0.1 (+https://github.com/TimberlAndRE-de/Vorrat)` | Open Food Facts contact |
 | `OFF_BASE_URL` | `https://world.openfoodfacts.org` | Open Food Facts service |
+| `AUTH_DATABASE_URL` | `sqlite:////data/auth.db` | Separate identity store; never share the inventory/media path |
+| `AUTH_COOKIE_SECURE` | `true` | HTTPS-only, host-only HttpOnly SameSite=Strict cookie |
+| `AUTH_ALLOWED_ORIGINS` | `[]` | JSON array of explicit trusted browser origins; no wildcard |
+| `AUTH_SESSION_HOURS` | `12` | Absolute server-side session lifetime |
+| `AUTH_IDLE_MINUTES` | `30` | Idle timeout |
+| `FORWARDED_ALLOW_IPS` | empty in container | Trusted proxy source IPs for Uvicorn |
 | `EXPIRING_SOON_DAYS` | `3` | Initial expiry threshold |
 
 Runtime settings also store the expiry threshold and display currency in the
-database. Local development defaults to `sqlite:///./vorrat.db` and `uploads`.
+database. Local development defaults to `sqlite:///./vorrat.db`, `sqlite:///./auth.db` and `uploads`.
 Keep Open Food Facts enabled and use this repository's URL for project contact.
 
 ## Camera scanning and mobile clients
@@ -124,7 +155,8 @@ Use Python 3.11+ and uv. In `backend/`:
 uv lock --check
 uv sync --frozen
 uv run alembic upgrade head
-uv run uvicorn app.main:app --reload --port 8099
+uv run python -m app.auth_admin bootstrap
+AUTH_COOKIE_SECURE=false uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8099
 uv run pytest
 ```
 
@@ -151,6 +183,7 @@ uv run backend/scripts/check_image_deps.py vorrat:local
 
 On an isolated running test instance, run
 `BASE=http://localhost:8099 backend/scripts/smoke_test.sh` (Bash, curl and jq).
+Set `SMOKE_USERNAME` and `SMOKE_PASSWORD` to a disposable administrator.
 The smoke suite changes data and exercises restore; never target production.
 CI also scans the built image with Trivy for fixable HIGH and CRITICAL findings.
 See [migration verification notes](docs/independent-runtime-verification.md) for

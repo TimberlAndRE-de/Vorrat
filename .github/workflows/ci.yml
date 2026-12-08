@@ -85,7 +85,7 @@ jobs:
       # runs against a fresh SQLite db from scratch every time — see
       # vorrat/entrypoint.sh, which runs it before starting uvicorn.
       - name: Start container
-        run: docker run -d --name vorrat -p 8099:8099 -v vorrat-data:/data vorrat
+        run: docker run -d --name vorrat -e AUTH_COOKIE_SECURE=false -p 8099:8099 -v vorrat-data:/data vorrat
 
       - name: Wait for readiness
         run: |
@@ -107,7 +107,11 @@ jobs:
 
       - name: Run smoke test suite
         working-directory: backend
-        run: BASE=http://localhost:8099 ./scripts/smoke_test.sh
+        run: |
+          password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+          echo "::add-mask::$password"
+          printf '%s\n' ci-admin "$password" "$password" | docker exec -i vorrat python -m app.auth_admin
+          SMOKE_USERNAME=ci-admin SMOKE_PASSWORD="$password" BASE=http://localhost:8099 ./scripts/smoke_test.sh
 
       - name: Verify existing data survives container startup
         run: |
