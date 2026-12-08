@@ -1,6 +1,7 @@
 # Production acceptance record — v1.3.0 pending, backup acceptance deferred
 
-Record operator, independent reviewer, dates, image/source/config/manifest digests,
+Record operator, independent technical code review, owner's manual approval,
+dates, image/source/config/manifest digests,
 old/new/candidate actual volume names, snapshot IDs, measured downtime, results
 and evidence locations. Never include passwords, session/token secrets or backup
 keys. All boxes below are **unverified on physical TIMBERHOME** until separately
@@ -21,7 +22,10 @@ the approved release and runtime/security acceptance are completed. See
 ## Required v1.3.0 release and runtime/security checks
 
 - [ ] Main/tag protections, per-release approval variables and protected
-  ghcr-release environment independently verified; v1.2.0 cannot publish.
+  ghcr-release configuration verified: required reviewer TimberlAndRE-de,
+  Prevent self-review disabled, administrator bypass disabled. Independent
+  technical code review is separate from owner deployment approval; no second
+  human deployment reviewer is required. v1.2.0 cannot publish.
 - [ ] Approved v1.3.0 version-bump commit, main ancestry and release notes reviewed.
 - [ ] First approved GHCR publish uses GITHUB_TOKEN, correct package linkage/access
   and deliberate visibility; all three tag digests equal recorded manifest digest.
@@ -64,7 +68,9 @@ the approved release and runtime/security acceptance are completed. See
   remote-backup restore drill is deferred below.
 - [ ] Runtime monitoring, health-failure response (no automatic restart), disk
   capacity and operator responsibility are assigned.
-- [ ] Independent deployment approval recorded before any public exposure.
+- [ ] Independent technical code review and the owner's separate manual
+  deployment approval recorded before any public exposure. The exact main
+  deployment rule must be separately owner-authorized before recovery dispatch.
 
 ## Deferred to v2.0.0 — not passed
 

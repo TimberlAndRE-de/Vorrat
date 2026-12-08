@@ -109,11 +109,17 @@ After independent review, a **separate owner decision** would authorize:
    `APPROVED_RECOVERY_WORKFLOW_SHA=<exact independently approved MAIN fix commit>`.
    These pins are checked again by both jobs; no arbitrary release/run/artifact
    input exists. Do not set these variables during review.
-4. Preserve `ghcr-release`'s required independent reviewers, prevent-self-review
-   and no-admin-bypass protections. The original environment may allow only `v*`
-   tags. This workflow dispatch runs on **main**, so the owner must separately
-   approve an exact **Branch main** deployment rule before it can run, retaining
-   existing tag rules and all human gates. Do not allow arbitrary branches.
+4. Preserve the owner's explicitly approved `ghcr-release` configuration:
+   required reviewer **TimberlAndRE-de**, **Prevent self-review disabled**, and
+   **administrator bypass disabled**. The owner's manual GitHub deployment
+   approval is separate from the independent technical code review required
+   before operational approval; a second human reviewer is not required by this
+   deployment procedure. Disabling self-review prevention does not bypass the
+   required manual approval. The environment may allow only `v*` tags. This
+   workflow dispatch runs on **main**, so the owner must separately authorize
+   an exact **Branch main** deployment rule before any recovery dispatch,
+   retaining existing tag rules and the owner approval gate. Do not allow
+   arbitrary branches.
    No environment/protection changes are performed by this task; if this
    prerequisite is not separately authorized, do not trigger recovery.
 5. From the owner's `TimberlAndRE-de` account, dispatch **Reviewed v1.3.0 alias recovery** on main and type exactly
@@ -131,8 +137,12 @@ After independent review, a **separate owner decision** would authorize:
    Its `v1.3.0-recovery-preflight` artifact records the pinned source/ZIP/archive/
    config/manifest, reviewed workflow revision, layer count and missing aliases
    for inspection before the protected write approval.
-7. An independent reviewer inspects the run and explicitly approves the protected
-   environment. The write job downloads the original artifact **again**, repeats
+7. After the separate independent technical code review, the owner
+   **TimberlAndRE-de** inspects the run/preflight report and explicitly approves
+   the protected environment as its required reviewer. This manual deployment
+   approval may be performed by the same owner who initiated the run because
+   Prevent self-review is disabled; administrator bypass remains disabled.
+   The write job downloads the original artifact **again**, repeats
    every verification against live state and the approval variables, then promotes
    the verified existing base by **manifest digest**. Since every blob already
    exists in the same package, it PUTs only the identical pinned manifest bytes

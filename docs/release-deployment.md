@@ -38,11 +38,15 @@ Before the separately approved first release, a repository administrator must:
 
 1. Protect main with PR review and required CI; restrict creation/update/deletion
    of `v*` Git tags to release operators. Keep feature/develop commits untagged.
-2. Pre-create environment `ghcr-release`, enable required independent reviewers
-   and prevent self-review; configure tag deployment rules for approved `v*`
-   releases. Do not select only main branch deployments and accidentally exclude
-   tag runs. Confirm these controls are available on the repository's plan and
-   enabled; a workflow's environment name alone does not configure protection.
+2. Retain the owner's explicitly approved `ghcr-release` configuration: required
+   reviewer `TimberlAndRE-de`, Prevent self-review **disabled**, administrator
+   bypass **disabled**. Independent technical code review is separate from the
+   owner's manual deployment approval; no second human deployment reviewer is
+   required. Retain tag deployment rules for approved `v*` releases; do not
+   exclude tag runs by selecting only main. The exact Branch main deployment
+   rule for recovery requires separate owner authorization before dispatch.
+   A workflow's environment name alone does not configure these controls, and
+   this documentation correction changes no repository settings.
 3. Keep approval variables empty until a specific release commit is approved.
    Only trusted administrators may change them. They are checked again after the
    environment wait, so withdrawing approval blocks a delayed publication.
