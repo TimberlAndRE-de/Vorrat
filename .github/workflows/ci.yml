@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [develop, main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_version:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -66,7 +72,24 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
-      - run: docker build -f vorrat/Dockerfile -t vorrat .
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        with:
+          driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - name: Build once as linux/amd64 Docker-format archive
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: sh backend/scripts/build_verified_image.sh
+      - name: Lint GitHub Actions workflows
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+      - name: Validate release policy, Compose and image metadata
+        run: |
+          python3 -m unittest discover -s scripts/tests -v
+          VORRAT_IMAGE=ghcr.io/timberlandre-de/vorrat@sha256:$(printf 'a%.0s' {1..64}) VORRAT_EXISTING_VOLUME=verified-placeholder VORRAT_PUBLIC_HOST=inventory.example.com VORRAT_TRUSTED_PROXIES='["192.0.2.10/32"]' docker compose -f deploy/compose.production.example.yml config --format json > production-compose.json
+          python3 backend/scripts/check_production_compose.py production-compose.json
+
+
+      - name: Verify Docker schema2 and digest promotion in local registry
+        run: uv run --project backend --frozen python backend/scripts/registry_smoke_test.py
 
       - name: Verify image dependencies match backend/uv.lock
         run: uv run backend/scripts/check_image_deps.py vorrat
@@ -89,7 +112,7 @@ jobs:
 
       - name: Wait for readiness
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -sf http://localhost:8099/api/health > /dev/null; then
               echo "backend is up"
               exit 0
@@ -98,6 +121,16 @@ jobs:
           done
           echo "backend did not become ready in time"
           docker logs vorrat
+          exit 1
+
+      - name: Verify container healthcheck
+        run: |
+          for _ in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' vorrat)
+            if [ "$status" = healthy ]; then exit 0; fi
+            if [ "$status" = unhealthy ]; then exit 1; fi
+            sleep 1
+          done
           exit 1
 
       - name: Verify /api/health and the Flutter root document
@@ -118,7 +151,7 @@ jobs:
           docker run --rm --entrypoint sh -v vorrat-upgrade-data:/data vorrat -c \
             'alembic upgrade head && python -m scripts.runtime_fixture seed /data'
           docker run -d --name vorrat-upgrade -v vorrat-upgrade-data:/data vorrat
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if docker exec vorrat-upgrade python -c 'import urllib.request; urllib.request.urlopen("http://localhost:8099/api/health", timeout=2)' > /dev/null 2>&1; then
               docker exec vorrat-upgrade python -m scripts.runtime_fixture check /data
               docker stop -t 10 vorrat-upgrade
@@ -136,6 +169,19 @@ jobs:
       - name: Verify real HTTPS reverse proxy and integration-token boundary
         working-directory: backend
         run: uv run python scripts/proxy_smoke_test.py vorrat
+
+      - name: Retain the fully verified release artifact
+        if: inputs.release_version != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-release-image
+          path: |
+            verified-image.tar
+            verified-image.tar.sha256
+            verified-image.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
       - name: Container logs
         if: always()

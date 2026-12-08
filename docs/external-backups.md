@@ -37,16 +37,57 @@ Use a cold capture as the supported baseline:
    exited, exit code is zero and logs show completed shutdown. A timeout/SIGKILL,
    exit 137, storage error or uncertain writer state invalidates this procedure;
    investigate rather than label the copy consistent. Do not remove sidecars.
-3. Keep it stopped until the infrastructure has captured **all** of `/data`.
-   Restic can read that quiescent tree directly, or upload an immutable cold
-   filesystem snapshot. A Restic job starting is not proof capture is complete.
-4. Require the job's successful completion, no skipped/unreadable files, expected
-   paths and a recorded snapshot ID/time. If it fails, retain previous backups
-   and alert; do not silently count a partial snapshot as successful. Only then
-   restart the application (or after the immutable snapshot is proven captured).
-5. Verify health/login and periodically restore a selected snapshot into an
-   isolated volume. Test repository integrity and recovery keys under the
-   infrastructure's policy, rather than relying only on a successful upload.
+3. Keep it stopped until a complete **local** capture of `/data` has finished
+   and been verified. Capture into a new uniquely identified staging tree, never
+   overwrite an upload in progress. Preserve both SQLite files, all sidecars,
+   original media, extra state, ownership and modes. Verify a file/metadata
+   manifest and database integrity on an isolated verification copy; do not
+   modify the canonical capture during checks. A partial/failed capture is never
+   eligible for upload. Record its ID/time, image/config and source volume.
+4. Protect the completed capture from all writers: a proven read-only filesystem
+   snapshot, or an exclusively owned staging tree with upload workers receiving
+   only read-only mounts and no stack/app writes into it. A directory name or
+   chmod alone is not protection against a privileged competing job. Establish
+   and test that operational boundary before production use.
+5. Restart Vorrat **after local capture and verification**, without waiting for
+   Restic's potentially hours-long upload. Verify health/login and release the
+   maintenance lock. Restic reads only the immutable capture, never the resumed
+   live volume. New application writes must not alter the capture; CI checks this
+   separation with synthetic data. A real filesystem snapshot is optional and
+   must be proven on the actual NAS; no DSM snapshot capability is assumed.
+6. Let the independent infrastructure upload this fixed capture to Garage. Require
+   Restic completion with no skipped/unreadable files, expected paths and the
+   matching capture ID/snapshot ID. Check backup errors/exit status and repository
+   integrity according to policy. Upload failure retains the capture for retry
+   and alerts the operator; it does not stop the resumed application for hours or
+   silently count a partial upload as successful.
+7. Clean staging only after confirmed successful upload and according to explicit
+   retention policy, never while any reader/retry/restore drill still references
+   it. Keep the last known good capture until its replacement and selected
+   recovery drill are proven. Use a single capture-job lock and a per-capture
+   reader/upload lock; coordinate with Dockhand before cleanup or redeploy.
+   Failed captures remain marked ineligible; failed uploads remain retryable.
+   Alert on stale failures, low space and cleanup errors rather than deleting the
+   only good backup. Provision capacity for the live data, at least one full new
+   capture, all retained/uploading/retrying captures, recovery verification copies
+   and SQLite/growth margin. Check free space **before stopping**; abort capture
+   on insufficient capacity and preserve previous captures. An operator must
+   define actual retention days/counts, quota/headroom and alert thresholds for
+   the measured household dataset, backup duration and concurrency.
+8. Periodically restore a chosen remote snapshot into an isolated volume and run
+   the full recovery/revocation procedure below. A successful upload alone does
+   not prove recovery. Protect/encrypt staging as well as Garage; both contain
+   private media and identity hashes.
+
+This is an infrastructure contract, not an installed backup scheduler or engine.
+Dockhand stop/start hooks, exclusive job locks, staging storage, read-only mounts,
+Restic path selection and Garage credentials must be provisioned and physically
+verified by the operator. Do not assume hooks or Synology snapshots are available.
+Until verified, use a separately controlled maintenance capture. If local capture
+fails, restart the unchanged source only once its clean/safe state is confirmed,
+retain previous good captures, record the failure and alert. Never resume writes
+while labeling an unfinished copy consistent. See [release deployment and
+acceptance](release-deployment.md) for the corresponding physical sign-off.
 
 A live sequential copy of two SQLite files and images is **not** a consistent
 backup. Separate SQLite backup calls also do not coordinate both databases and
@@ -187,7 +228,8 @@ disposable infrastructure regression, not an installed backup engine. It creates
 synthetic inventory covering all nine tables, media, two users, real sessions,
 scoped tokens and additional state. It verifies clean shutdown, byte-identical
 whole-volume cold capture and recovery, both databases' integrity/foreign keys,
-unchanged users/password hashes/token metadata, offline revocation, recovered
+unchanged users/password hashes/token metadata, resumed live writes while the
+capture stays unchanged, offline revocation, recovered
 HTTP behavior and an untouched rollback capture. No production paths are mounted.
 
 The legacy inventory fixture remains covered by the startup migration check.

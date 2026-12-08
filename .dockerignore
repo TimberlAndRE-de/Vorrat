@@ -9,3 +9,8 @@ frontend/build
 **/*.db
 **/*.db-*
 **/uploads
+
+# Generated CI/release artifacts; never build context or source
+verified-image.*
+published-digests.json
+production-compose.json

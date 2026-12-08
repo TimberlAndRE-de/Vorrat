@@ -88,6 +88,27 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
         copy = "import shutil; shutil.copytree('/source','/data',dirs_exist_ok=True,copy_function=shutil.copy2)"
         offline(captured, copy, "-v", source + ":/source:ro")
         assert offline(captured, manifest) == before
+        # Issue #5: downtime ends at verified LOCAL capture, not after a long
+        # remote upload. Resume new writes while the captured tree stays fixed.
+        docker('start', container)
+        resumed = """
+import httpx,json,sys,time
+password=json.load(sys.stdin)['password']
+with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
+    for _ in range(60):
+        try:
+            if c.get('/api/health').status_code==200: break
+        except httpx.HTTPError: pass
+        time.sleep(1)
+    else: raise RuntimeError('resumed service not ready')
+    r=c.post('/api/auth/login',json={'username':'recovery-admin','password':password}); assert r.status_code==200
+    c.headers['X-CSRF-Token']=r.json()['csrf_token']
+    assert c.post('/api/products',json={'name':'Post-capture live write'}).status_code==201
+"""
+        docker('exec', '-i', container, 'python', '-c', resumed,
+               stdin=json.dumps({'password': password}).encode())
+        assert offline(captured, manifest) == before
+        docker('stop', '-t', '30', container)
         offline(recovered, copy, "-v", captured + ":/source:ro")
         assert offline(recovered, manifest) == before
         # A failed restore validation must never trigger exposure or mutate the
