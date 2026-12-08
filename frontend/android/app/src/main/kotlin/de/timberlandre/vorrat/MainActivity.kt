@@ -1,4 +1,4 @@
-package com.marcelmuechler.vorrat
+package de.timberlandre.vorrat
 
 import io.flutter.embedding.android.FlutterActivity
 
