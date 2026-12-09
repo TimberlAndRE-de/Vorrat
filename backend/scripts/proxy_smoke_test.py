@@ -87,6 +87,15 @@ http {{
                 cookie = response.headers["set-cookie"]
                 assert "__Host-vorrat_session=" in cookie and "HttpOnly" in cookie and "Secure" in cookie and "SameSite=strict" in cookie
                 csrf = response.json()["csrf_token"]
+                assert 2591940 <= int(cookie.split("Max-Age=")[1].split(";")[0]) <= 2592000
+                assert "expires=" in cookie.lower()
+                assert "set-cookie" not in client.get("/api/auth/session").headers
+                assert client.post("/api/auth/activity").status_code == 403
+                docker("exec", application, "python", "-c",
+                       "from app import auth; from sqlalchemy import update; db=auth.AuthSession(); db.execute(update(auth.Session).values(last_seen=auth.Session.last_seen-120)); db.commit(); db.close()")
+                renewed = client.post("/api/auth/activity", headers={"Origin": base, "X-CSRF-Token": csrf})
+                assert renewed.status_code == 204 and "Max-Age=2592000" in renewed.headers["set-cookie"]
+                assert "Secure" in renewed.headers["set-cookie"] and "HttpOnly" in renewed.headers["set-cookie"]
                 assert client.get("/api/products").status_code == 200
                 assert client.post("/api/products", json={"name": "blocked"}).status_code == 403
                 assert client.post("/api/products", json={"name": "blocked"}, headers={"Origin": "https://evil.invalid", "X-CSRF-Token": csrf}).status_code == 403
@@ -98,6 +107,7 @@ http {{
                 with httpx.Client(base_url=base, verify=context, trust_env=False) as integration:
                     headers = {"Authorization": "Bearer " + token["secret"]}
                     assert integration.get("/api/expiry", headers=headers).status_code == 200
+                    assert integration.post("/api/auth/activity", headers=headers).status_code == 403
                     for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png"):
                         assert integration.get(path, headers=headers).status_code == 403
                     assert client.delete(f"/api/auth/tokens/{token['id']}", headers={"X-CSRF-Token": csrf, "Origin": base}).status_code == 204

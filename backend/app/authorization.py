@@ -17,7 +17,7 @@ TOKEN_ROUTES = [
 ]
 SESSION_ROUTES = [
     (r"/api/auth/(?:session|users|tokens)", {"GET"}, "member"),
-    (r"/api/auth/(?:logout|logout-all|password|users|tokens)", {"POST"}, "member"),
+    (r"/api/auth/(?:activity|logout|logout-all|password|users|tokens)", {"POST"}, "member"),
     (rf"/api/auth/users/{ID}", {"PATCH", "DELETE"}, "admin"),
     (rf"/api/auth/tokens/{ID}", {"DELETE"}, "admin"),
     (r"/api/(?:products|locations|categories|shopping-list|stock)", {"GET", "POST"}, "member"),

@@ -141,9 +141,10 @@ class _ScanScreenState extends State<ScanScreen> {
     final api = context.read<ApiClient>();
     final queue = context.read<ScanQueue>();
     final history = context.read<ScanHistory>();
+    final identity = api.identityVersion;
     try {
       final result = await api.lookupBarcode(code);
-      if (!mounted) return;
+      if (!mounted || identity != api.identityVersion) return;
       final name = result.localProduct?.name ?? result.prefill?.name;
       if (name != null) await history.add(code, name);
       if (!mounted) return;
@@ -172,6 +173,7 @@ class _ScanScreenState extends State<ScanScreen> {
         await _actOnScan(api, result);
       }
     } on http.ClientException catch (_) {
+      if (!mounted || identity != api.identityVersion) return;
       // A connection-level failure (package:http wraps SocketException into
       // this on IO platforms too, see ClientException docs) -- worth queuing
       // for later rather than just failing, unlike a real API error below.
@@ -182,6 +184,7 @@ class _ScanScreenState extends State<ScanScreen> {
       );
     } on ApiException catch (e) {
       if (e.statusCode == 503) {
+        if (!mounted || identity != api.identityVersion) return;
         // The backend reached us fine, but couldn't reach/answer from Open
         // Food Facts (network outage on the server side, see #260) -- a
         // transient failure just like the connection-level one above, and

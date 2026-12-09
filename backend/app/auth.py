@@ -45,6 +45,7 @@ class Session(AuthBase):
     created_at: Mapped[int] = mapped_column(Integer)
     last_seen: Mapped[int] = mapped_column(Integer)
     expires_at: Mapped[int] = mapped_column(Integer, index=True)
+    persistent: Mapped[bool] = mapped_column(Boolean, default=True, server_default="0")
 
 
 class LoginBucket(AuthBase):
@@ -84,18 +85,20 @@ def initialize() -> None:
     path.chmod(0o600)
     with auth_engine.connect() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
-        # v1 was the unversioned identity store in issue #1. v2 adds tokens
-        # without touching users, sessions or inventory. Fail before any DDL
+        # v1 was unversioned; v2 adds tokens; v3 marks legacy sessions without
+        # changing their deadlines or touching identity/inventory data. Fail before any DDL
         # when opened by an older application against a future schema.
         from app import integrations  # noqa: F401 (register identity v2 tables)
         from sqlalchemy import inspect
         versioned = inspect(connection).has_table("auth_schema_version")
         version = connection.exec_driver_sql("SELECT version FROM auth_schema_version WHERE id=1").scalar() if versioned else 1
-        if version not in {1, 2}:
+        if version not in {1, 2, 3}:
             raise RuntimeError("Unsupported identity schema version")
         AuthBase.metadata.create_all(connection)
+        if "persistent" not in {column["name"] for column in inspect(connection).get_columns("sessions")}:
+            connection.exec_driver_sql("ALTER TABLE sessions ADD COLUMN persistent BOOLEAN NOT NULL DEFAULT 0")
         connection.exec_driver_sql("CREATE TABLE IF NOT EXISTS auth_schema_version (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)")
-        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 2) ON CONFLICT(id) DO UPDATE SET version=2")
+        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 3) ON CONFLICT(id) DO UPDATE SET version=3")
         connection.commit()
 
 
@@ -166,6 +169,24 @@ def check_origin(request: Request) -> None:
         raise HTTPException(403, "origin_rejected")
 
 
+def session_expired(record, now):
+    idle = settings.auth_session_idle_days * 86400 if record.persistent else (settings.auth_idle_minutes or 30) * 60
+    absolute = settings.auth_session_absolute_days * 86400
+    return (record.expires_at <= now or record.last_seen + idle <= now
+            or bool(absolute and record.created_at + absolute <= now))
+
+
+def set_session_cookie(response, token, record, now=None):
+    from datetime import datetime, timezone
+    now = int(time.time()) if now is None else now
+    deadline = record.expires_at
+    if settings.auth_session_absolute_days:
+        deadline = min(deadline, record.created_at + settings.auth_session_absolute_days * 86400)
+    response.set_cookie(cookie_name(), token, httponly=True, secure=settings.auth_cookie_secure,
+                        samesite="strict", path="/", max_age=max(0, deadline - now),
+                        expires=datetime.fromtimestamp(deadline, timezone.utc))
+
+
 def authenticate(request: Request) -> dict:
     # Bearer API tokens get a separate scoped validator under issue #2.
     if request.headers.get("authorization"):
@@ -179,8 +200,11 @@ def authenticate(request: Request) -> dict:
     with AuthSession() as db:
         record = db.get(Session, digest(raw))
         user = db.get(User, record.user_id) if record else None
-        if (not record or not user or not user.is_active or record.expires_at <= now
-                or record.last_seen <= now - settings.auth_idle_minutes * 60):
+        if not record or not user or not user.is_active or session_expired(record, now):
+            if record and session_expired(record, now):
+                db.execute(delete(Session).where(Session.token_hash == record.token_hash, Session.expires_at == record.expires_at,
+                                                Session.last_seen == record.last_seen))
+                db.commit()
             raise HTTPException(401, "authentication_required")
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             check_origin(request)
@@ -188,9 +212,6 @@ def authenticate(request: Request) -> dict:
             if not re.fullmatch(r"[a-f0-9]{64}", supplied) or not secrets.compare_digest(supplied, record.csrf_token):
                 raise HTTPException(403, "csrf_rejected")
         result = {"user": public_user(user), "csrf_token": record.csrf_token, "session_hash": record.token_hash}
-        if record.last_seen < now - 60:
-            record.last_seen = now
-            db.commit()
         return result
 
 
@@ -205,7 +226,8 @@ def new_session(db, user: User, old_cookie: str | None = None) -> tuple[str, Ses
         db.execute(delete(Session).where(Session.token_hash.in_(ids[9:])))
     token = secrets.token_urlsafe(32)
     session = Session(token_hash=digest(token), user_id=user.id, csrf_token=secrets.token_hex(32),
-                      created_at=now, last_seen=now, expires_at=now + settings.auth_session_hours * 3600)
+                      created_at=now, last_seen=now, expires_at=now + settings.auth_session_idle_days * 86400,
+                      persistent=True)
     db.add(session)
     return token, session
 

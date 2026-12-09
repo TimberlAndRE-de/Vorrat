@@ -292,7 +292,7 @@ def test_identity_v1_upgrade_is_versioned_and_preserves_sessions(client):
     with auth.AuthSession() as db:
         assert users == [(u.id, u.username, u.password_hash) for u in db.scalars(select(auth.User))]
         assert sessions == list(db.scalars(select(auth.Session.token_hash)))
-        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 2
+        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 3
     assert client.get('/api/auth/session').status_code == 200
     with auth.auth_engine.begin() as connection:
         connection.exec_driver_sql('UPDATE auth_schema_version SET version=999')
