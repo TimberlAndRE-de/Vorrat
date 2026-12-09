@@ -74,10 +74,10 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     return null;
   }
 
-  Future<void> _addItem({int? productId, String? name}) async {
+  Future<void> _addItem({Product? product, String? name}) async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      await context.read<ApiClient>().createShoppingListItem(productId: productId, name: name);
+      await context.read<ApiClient>().createShoppingListItem(productId: product?.id, productUuid:product?.productUuid,productRevision:product?.revision,name: name);
       _addController.clear();
       await _refresh();
     } catch (e) {
@@ -94,7 +94,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     if (trimmed.isEmpty) return;
     final match = _findProductByName(trimmed);
     if (match != null) {
-      _addItem(productId: match.id);
+      _addItem(product: match);
     } else {
       _addItem(name: trimmed);
     }
@@ -103,7 +103,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   Future<void> _toggleDone(ShoppingListItem item) async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      await context.read<ApiClient>().updateShoppingListItem(item.id, {'done': !item.done});
+      await context.read<ApiClient>().updateShoppingListItem(item.id, {'done': !item.done},expected:item);
       await _refresh();
       // Ticking is also how people mark "not available at the shop", so this
       // offers rather than writes (#323). Free-text items have no product to
@@ -154,7 +154,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   // here doesn't leave the UI showing a state the server doesn't have (#84).
   Future<bool> _delete(ShoppingListItem item) async {
     try {
-      await context.read<ApiClient>().deleteShoppingListItem(item.id);
+      await context.read<ApiClient>().deleteShoppingListItem(item.id,expected:item);
       if (mounted) setState(() => _items.removeWhere((i) => i.id == item.id));
       if (mounted) _showUndoDeleteSnackBar(item);
       return true;
@@ -189,14 +189,14 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
     try {
       final api = context.read<ApiClient>();
       final restored = await api.createShoppingListItem(
-        productId: item.productId,
+        productId: item.productId,productUuid:item.productUuid,productRevision:item.productRevision,
         name: item.productId == null ? item.name : null,
         amount: item.amount,
         unit: item.unit,
         categoryId: item.categoryId,
       );
       if (item.done) {
-        await api.updateShoppingListItem(restored.id, {'done': true});
+        await api.updateShoppingListItem(restored.id, {'done': true},expected:restored);
       }
       if (mounted) await _refresh();
     } catch (e) {
@@ -238,7 +238,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   Future<void> _clearDone() async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      final deleted = await context.read<ApiClient>().clearDoneShoppingListItems();
+      final deleted = await context.read<ApiClient>().clearDoneShoppingListItems(expected:_items.where((item)=>item.done).toList());
       await _refresh();
       if (mounted) {
         ScaffoldMessenger.of(
@@ -341,7 +341,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
         final query = value.text.toLowerCase();
         return _products.where((p) => p.name.toLowerCase().contains(query));
       },
-      onSelected: (product) => _addItem(productId: product.id),
+      onSelected: (product) => _addItem(product: product),
       fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
         return TextField(
           controller: controller,

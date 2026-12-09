@@ -50,7 +50,7 @@ async def upload_ocr(stock_id:int,request:Request,file:UploadFile=File(...),db=D
         if len(contents)>10*1024*1024:raise HTTPException(413,'Image too large')
     # No inventory writer reservation while OCR executes in a separate process.
     result=await run_in_threadpool(ocr.recognize,bytes(contents),file.content_type)
-    return result|{'batch_uuid':identifier,'previous_date':entry.best_before_date,'previous_kind':entry.expiry_kind}
+    return result|{'batch_uuid':identifier,'revision':entry.revision,'previous_date':entry.best_before_date,'previous_kind':entry.expiry_kind}
 
 
 @router.post('/api/stock/{stock_id}/photos/{photo_id}/ocr')
@@ -59,7 +59,7 @@ def photo_ocr(stock_id:int,photo_id:str,request:Request,db=Depends(get_db)):
     photo=db.scalar(select(BatchPhoto).where(BatchPhoto.id==photo_id,BatchPhoto.stock_id==stock_id))
     if not photo:raise HTTPException(404,'photo_not_found')
     result=ocr.recognize(safe_read(path(photo.id)),'image/jpeg')
-    return result|{'batch_uuid':entry.batch_uuid,'previous_date':entry.best_before_date,'previous_kind':entry.expiry_kind}
+    return result|{'batch_uuid':entry.batch_uuid,'revision':entry.revision,'previous_date':entry.best_before_date,'previous_kind':entry.expiry_kind}
 
 
 class DateConfirmation(BaseModel):

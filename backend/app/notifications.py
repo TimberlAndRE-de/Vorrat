@@ -22,7 +22,7 @@ def conditions(db):
     now=today()
     rows=db.scalars(select(StockEntry).options(joinedload(StockEntry.product),joinedload(StockEntry.location)).limit(5001)).all()
     if len(rows)>5000:raise HTTPException(503,'notification_inventory_limit')
-    products=db.scalars(select(Product).where(Product.low_stock_threshold.is_not(None)).limit(1001)).all()
+    products=db.scalars(select(Product).where(Product.low_stock_threshold.is_not(None),Product.is_deleted.is_(False)).limit(1001)).all()
     if len(products)>1000:raise HTTPException(503,'notification_inventory_limit')
     keys=['expiry:'+row.batch_uuid for row in rows]+['restock:'+row.product_uuid for row in products]
     revisions={row.key:row.revision for row in db.scalars(select(NotificationRevision).where(NotificationRevision.key.in_(keys)))}

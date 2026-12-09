@@ -68,6 +68,10 @@ class ApiException implements Exception {
         'invalid_image' => l10n.mediaInvalid,
         'invalid_input' => l10n.invalidInputGeneric,
         'inventory_busy' => l10n.inventoryBusy,
+        'object_revision_changed' || 'object_lifetime_changed' || 'object_precondition_required' => l10n.objectConflict,
+        'unit_change_has_amounts' => l10n.unitConflict,
+        'incompatible_units' => l10n.mergeUnitConflict,
+        'undo_product_unavailable' || 'undo_unit_changed' || 'undo_already_applied' => l10n.undoUnavailable,
         'user_not_found' || 'json_required' => l10n.authRequestFailed,
         'invalid_credentials' => l10n.authInvalidCredentials,
         'authentication_required' => l10n.authSessionExpired,
@@ -149,6 +153,23 @@ http.MediaType _imageContentType(String filename) {
 
 class ApiClient extends ChangeNotifier {
   final SettingsProvider settings;
+  final Map<int,String> _undoIdentities={};
+  Map<String,String> _intent(Object? expected) {
+    String kind; int id; String? owner; int revision;
+    if(expected is Product){kind='product';id=expected.id;owner=expected.productUuid;revision=expected.revision;}
+    else if(expected is StockItem){kind='stock';id=expected.id;owner=expected.batchUuid;revision=expected.revision;}
+    else if(expected is ShoppingListItem){kind='shopping';id=expected.id;owner=expected.itemUuid;revision=expected.revision;}
+    else {throw StateError('Refresh and review the object before changing it');}
+    if(owner==null)throw StateError('Object lifetime unavailable; refresh first');
+    return {'X-Vorrat-Objects':jsonEncode({'$kind:$id':[owner,revision]})};
+  }
+  Map<String,dynamic> _bulkTargets(List<int> ids,List<StockItem>? expected) {
+    if(expected==null)throw StateError('Selection snapshot required');
+    final targets={for(final row in expected) '${row.id}':[row.batchUuid,row.revision]};
+    if(ids.any((id)=>!targets.containsKey('$id')||targets['$id']![0]==null))throw StateError('Selection lifetime unavailable');
+    return targets;
+  }
+
 
   late final SessionClient _transport;
   Map<String, dynamic>? currentUser;
@@ -500,6 +521,7 @@ class ApiClient extends ChangeNotifier {
   }
 
   void _resetPersonalPreferences() {
+    _undoIdentities.clear();
     personalPreferences = {...defaultPreferences};
     preferencesLoaded = false;
     _preferencesAttempted = false;
@@ -603,7 +625,7 @@ class ApiClient extends ChangeNotifier {
     String? cursor,
     String? actor,
     String? kind,
-    int? product,
+    String? product,
   }) async =>
       jsonDecode(
             (await _get('/api/activity', {
@@ -611,7 +633,7 @@ class ApiClient extends ChangeNotifier {
               'cursor': ?cursor,
               'actor_id': ?actor,
               'kind': ?kind,
-              if (product != null) 'product_id': '$product',
+              if(product=='unknown') 'unknown_product':'true' else 'product_uuid': ?product,
             })).body,
           )
           as Map<String, dynamic>;
@@ -673,28 +695,28 @@ class ApiClient extends ChangeNotifier {
   Future<http.Response> _get(String path, [Map<String, String>? query]) =>
       _request(() => _transport.get(_uri(path, query)).timeout(_timeout));
 
-  Future<http.Response> _post(String path, [Object? body]) => _request(
+  Future<http.Response> _post(String path, [Object? body, Map<String,String>? extra]) => _request(
     () => _transport
         .post(
           _uri(path),
-          headers: body == null ? null : {'content-type': 'application/json'},
+          headers: {'content-type': 'application/json',...?extra},
           body: body == null ? null : jsonEncode(body),
         )
         .timeout(_timeout),
   );
 
-  Future<http.Response> _patch(String path, Object body) => _request(
+  Future<http.Response> _patch(String path, Object body, [Map<String,String>? extra]) => _request(
     () => _transport
         .patch(
           _uri(path),
-          headers: {'content-type': 'application/json'},
+          headers: {'content-type': 'application/json',...?extra},
           body: jsonEncode(body),
         )
         .timeout(_timeout),
   );
 
-  Future<http.Response> _delete(String path) =>
-      _request(() => _transport.delete(_uri(path)).timeout(_timeout));
+  Future<http.Response> _delete(String path, [Map<String,String>? extra]) =>
+      _request(() => _transport.delete(_uri(path),headers:extra).timeout(_timeout));
 
   Future<http.Response> _multipart(http.MultipartRequest request) => _request(
     () async => http.Response.fromStream(
@@ -786,23 +808,22 @@ class ApiClient extends ChangeNotifier {
     return Product.fromJson(jsonDecode(res.body));
   }
 
-  Future<Product> updateProduct(int id, Map<String, dynamic> payload) async {
-    final res = await _patch('/api/products/$id', payload);
+  Future<Product> updateProduct(int id, Map<String, dynamic> payload,{Product? expected}) async {
+    final res = await _patch('/api/products/$id', payload,_intent(expected));
     return Product.fromJson(jsonDecode(res.body));
   }
 
-  /// Folds [id] into [intoProductId] and deletes it, moving its stock,
-  /// history, shopping-list references and barcodes across (#333). Returns
-  /// the kept product.
-  Future<Product> mergeProduct(int id, int intoProductId) async {
+  /// Transfer live stock, shopping references and barcodes; retain the source
+  /// tombstone and original historical records. Units must match exactly.
+  Future<Product> mergeProduct(int id, int intoProductId,{Product? expected,Product? into}) async {
     final res = await _post('/api/products/$id/merge', {
-      'into_product_id': intoProductId,
-    });
+      'into_product_id': intoProductId,'into_product_uuid':into?.productUuid,'into_revision':into?.revision,
+    },_intent(expected));
     return Product.fromJson(jsonDecode(res.body));
   }
 
-  Future<void> deleteProduct(int id) async {
-    await _delete('/api/products/$id');
+  Future<void> deleteProduct(int id,{Product? expected}) async {
+    await _delete('/api/products/$id',_intent(expected));
   }
 
   /// Adds an alternate/extra scannable code for this product (#208) -- e.g.
@@ -810,14 +831,14 @@ class ApiClient extends ChangeNotifier {
   /// [lookupBarcode] on that code resolves to this same product instead of
   /// offering to create a duplicate. Throws [ApiException] (409) if the code
   /// is already used as this or another product's barcode.
-  Future<Product> addProductBarcode(int id, String code) async {
-    final res = await _post('/api/products/$id/barcodes', {'code': code});
+  Future<Product> addProductBarcode(int id, String code,{Product? expected}) async {
+    final res = await _post('/api/products/$id/barcodes', {'code': code},_intent(expected));
     return Product.fromJson(jsonDecode(res.body));
   }
 
-  Future<Product> removeProductBarcode(int id, String code) async {
+  Future<Product> removeProductBarcode(int id, String code,{Product? expected}) async {
     final res = await _delete(
-      '/api/products/$id/barcodes/${Uri.encodeComponent(code)}',
+      '/api/products/$id/barcodes/${Uri.encodeComponent(code)}',_intent(expected),
     );
     return Product.fromJson(jsonDecode(res.body));
   }
@@ -825,8 +846,8 @@ class ApiClient extends ChangeNotifier {
   /// Re-fetches this product's Open Food Facts listing (bypassing the
   /// local-DB-first check [lookupBarcode] does) for the caller to review
   /// and apply via [updateProduct].
-  Future<Map<String, dynamic>> refreshProductFromOff(int id) async {
-    final res = await _post('/api/products/$id/refresh-from-off');
+  Future<Map<String, dynamic>> refreshProductFromOff(int id,{Product? expected}) async {
+    final res = await _post('/api/products/$id/refresh-from-off',null,_intent(expected));
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
@@ -916,12 +937,12 @@ class ApiClient extends ChangeNotifier {
   /// Partial update of one batch. The alternative -- delete and re-add --
   /// writes a `spoiled` consumption-log row, so correcting a typo showed up
   /// as food waste that never happened (#319).
-  Future<void> updateStock(int id, Map<String, dynamic> payload) async {
-    await _patch('/api/stock/$id', payload);
+  Future<void> updateStock(int id, Map<String, dynamic> payload,{StockItem? expected}) async {
+    await _patch('/api/stock/$id', payload,_intent(expected));
   }
 
-  Future<void> deleteStock(int id) async {
-    await _delete('/api/stock/$id');
+  Future<void> deleteStock(int id,{StockItem? expected}) async {
+    await _delete('/api/stock/$id',_intent(expected));
   }
 
   /// Returns the id of the ConsumptionLog row the backend wrote for this
@@ -931,26 +952,25 @@ class ApiClient extends ChangeNotifier {
     int id,
     double amount, {
     String reason = 'used',
-  }) async {
+  StockItem? expected,
+}) async {
     final res = await _post('/api/stock/$id/consume', {
       'amount': amount,
       'reason': reason,
-    });
+    },_intent(expected));
+    final data=jsonDecode(res.body) as Map<String,dynamic>;
+    _undoIdentities[data['consumption_log_id'] as int]=data['operation_uuid'] as String;
     return (jsonDecode(res.body) as Map<String, dynamic>)['consumption_log_id']
         as int;
   }
 
-  /// Atomically reverses [consumeStock]: deletes the ConsumptionLog row
-  /// [logId] and recreates the batch it removed in a single backend
-  /// transaction (#160) -- unlike a plain [addStock] call, this also removes
-  /// the log entry, so an undone consume no longer leaves usage/waste stats
-  /// permanently overstated. The undo is server-authoritative (#224): the
-  /// backend rebuilds the batch from an immutable snapshot it took at
-  /// consume time and ignores any request body, so no stock data is sent.
-  /// Throws [ApiException] (404) if the log was already undone, or (409) if
-  /// it was not created by a single, undoable consume.
+  /// Restore once using the captured operation UUID. Retained server receipts
+  /// make a lost-response retry idempotent. Undone records no longer count
+  /// toward usage/waste reports. Identity/server resets forget local receipts.
   Future<void> undoConsumeStock(int logId) async {
-    await _post('/api/stock/undo/$logId', const {});
+    final operation=_undoIdentities[logId];
+    if(operation==null)throw StateError('Undo operation identity unavailable');
+    await _post('/api/stock/undo/$logId',const {},{'X-Vorrat-Operation':operation});
   }
 
   /// Fully consumes (whole remaining amount) every listed entry, logged like
@@ -960,9 +980,10 @@ class ApiClient extends ChangeNotifier {
   Future<int> bulkConsumeStock(
     List<int> entryIds, {
     String reason = 'used',
-  }) async {
+  List<StockItem>? expected,
+}) async {
     final res = await _post('/api/stock/bulk/consume', {
-      'entry_ids': entryIds,
+      'entry_ids': entryIds,'targets':_bulkTargets(entryIds,expected),
       'reason': reason,
     });
     return (jsonDecode(res.body) as Map<String, dynamic>)['consumed'] as int;
@@ -970,17 +991,17 @@ class ApiClient extends ChangeNotifier {
 
   /// Deletes every listed entry (logged as 'spoiled', matching [deleteStock]).
   /// Returns the number deleted. All-or-nothing like [bulkConsumeStock].
-  Future<int> bulkDeleteStock(List<int> entryIds) async {
-    final res = await _post('/api/stock/bulk/delete', {'entry_ids': entryIds});
+  Future<int> bulkDeleteStock(List<int> entryIds,{List<StockItem>? expected}) async {
+    final res = await _post('/api/stock/bulk/delete', {'entry_ids': entryIds,'targets':_bulkTargets(entryIds,expected)});
     return (jsonDecode(res.body) as Map<String, dynamic>)['deleted'] as int;
   }
 
   /// Moves every listed entry to [locationId]. Returns the number moved.
   /// All-or-nothing like [bulkConsumeStock]; also throws if [locationId]
   /// doesn't exist.
-  Future<int> bulkMoveStock(List<int> entryIds, int locationId) async {
+  Future<int> bulkMoveStock(List<int> entryIds, int locationId,{List<StockItem>? expected}) async {
     final res = await _post('/api/stock/bulk/move', {
-      'entry_ids': entryIds,
+      'entry_ids': entryIds,'targets':_bulkTargets(entryIds,expected),
       'location_id': locationId,
     });
     return (jsonDecode(res.body) as Map<String, dynamic>)['moved'] as int;
@@ -1006,9 +1027,9 @@ class ApiClient extends ChangeNotifier {
     return list.map((e) => ConsumptionLogEntry.fromJson(e)).toList();
   }
 
-  Future<void> markStockOpened(int id) async {
+  Future<void> markStockOpened(int id,{StockItem? expected}) async {
     final today = DateTime.now().toIso8601String().split('T').first;
-    await _patch('/api/stock/$id', {'opened_at': today});
+    await _patch('/api/stock/$id', {'opened_at': today},_intent(expected));
   }
 
   /// The stock CSV export is downloaded by opening this URL directly
@@ -1071,6 +1092,7 @@ class ApiClient extends ChangeNotifier {
   }
 
   Future<ShoppingListItem> createShoppingListItem({
+    String? productUuid, int? productRevision,
     int? productId,
     String? name,
     double? amount,
@@ -1079,6 +1101,7 @@ class ApiClient extends ChangeNotifier {
   }) async {
     final payload = <String, dynamic>{
       'product_id': ?productId,
+      'product_uuid': ?productUuid, 'product_revision': ?productRevision,
       'name': ?name,
       'amount': ?amount,
       'unit': ?unit,
@@ -1090,19 +1113,20 @@ class ApiClient extends ChangeNotifier {
 
   Future<ShoppingListItem> updateShoppingListItem(
     int id,
-    Map<String, dynamic> payload,
-  ) async {
-    final res = await _patch('/api/shopping-list/$id', payload);
+    Map<String, dynamic> payload,{ShoppingListItem? expected}) async {
+    final res = await _patch('/api/shopping-list/$id', payload,_intent(expected));
     return ShoppingListItem.fromJson(jsonDecode(res.body));
   }
 
-  Future<void> deleteShoppingListItem(int id) async {
-    await _delete('/api/shopping-list/$id');
+  Future<void> deleteShoppingListItem(int id,{ShoppingListItem? expected}) async {
+    await _delete('/api/shopping-list/$id',_intent(expected));
   }
 
   /// Returns how many done items were removed.
-  Future<int> clearDoneShoppingListItems() async {
-    final res = await _delete('/api/shopping-list/done');
+  Future<int> clearDoneShoppingListItems({List<ShoppingListItem>? expected}) async {
+    if(expected==null)throw StateError('Shopping snapshot required');
+    final objects={for(final item in expected) 'shopping:${item.id}':[item.itemUuid,item.revision]};
+    final res = await _delete('/api/shopping-list/done',{'X-Vorrat-Objects':jsonEncode(objects)});
     return (jsonDecode(res.body) as Map<String, dynamic>)['deleted'] as int;
   }
 
@@ -1166,8 +1190,8 @@ class ApiClient extends ChangeNotifier {
   Future<Map<String,dynamic>> ocrPhoto(int id,String photo,String batchUuid) async => jsonDecode((await _request(() => _transport.post(
     _uri('/api/stock/$id/photos/$photo/ocr'),headers:{'X-Vorrat-Batch':batchUuid}).timeout(const Duration(seconds:20)))).body) as Map<String,dynamic>;
   Future<void> confirmExpiry(int id,String batchUuid,{required String? previousDate,required String previousKind,
-    required String date,required String kind,required String source,Map<String,dynamic>? updates}) async {
-    await _request(() => _transport.patch(_uri('/api/stock/$id/expiry-confirmation'),headers:{'X-Vorrat-Batch':batchUuid,'content-type':'application/json'},
+    required String date,required String kind,required String source,Map<String,dynamic>? updates,int? revision}) async {
+    await _request(() => _transport.patch(_uri('/api/stock/$id/expiry-confirmation'),headers:{'X-Vorrat-Batch':batchUuid,'X-Vorrat-Objects':jsonEncode({'stock:$id':[batchUuid,revision]}),'content-type':'application/json'},
       body:jsonEncode({'batch_uuid':batchUuid,'previous_date':previousDate,'previous_kind':previousKind,'date':date,'date_kind':kind,'source':source,'confirmed':true,'updates':?updates})).timeout(_timeout));
   }
   Future<Map<String,dynamic>> notificationPreferences() async => jsonDecode((await _get('/api/auth/notification-preferences')).body) as Map<String,dynamic>;

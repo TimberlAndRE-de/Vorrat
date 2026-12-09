@@ -26,6 +26,12 @@ from app.main import app  # noqa: E402
 from app.routers import products as products_router  # noqa: E402
 
 
+def pytest_make_parametrize_id(config,val,argname):
+    if isinstance(val,bytes):
+        import hashlib
+        return 'bytes-'+str(len(val))+'-'+hashlib.sha256(val).hexdigest()[:8]
+
+
 @pytest.fixture()
 def db_engine() -> Iterator[object]:
     """The engine behind the `client` fixture below, exposed separately so a
@@ -100,6 +106,53 @@ def client(db_engine, tmp_path, monkeypatch) -> Iterator[TestClient]:
         with TestClient(app) as test_client:
             test_client.cookies.set(auth.cookie_name(), token)
             test_client.headers["X-CSRF-Token"] = csrf_token
+            # Legacy semantics tests act like a freshly rendered first-party
+            # screen. Raw precondition/security regressions explicitly disable
+            # this test-only adapter; there is no server-side bypass.
+            import json,re
+            from urllib.parse import urlsplit
+            from app.models import Product,StockEntry,ShoppingListItem,ConsumptionLog
+            original_request=test_client.request
+            test_client.auto_preconditions=True
+            def pinned_request(method,url,**kwargs):
+                path=urlsplit(str(url)).path
+                if test_client.auto_preconditions and method.upper() not in {'GET','HEAD','OPTIONS'}:
+                    headers=dict(kwargs.get('headers') or {})
+                    assertions={}
+                    with TestingSessionLocal() as snapshot:
+                        for kind,model,field,pattern in [
+                            ('product',Product,'product_uuid',r'/api/products/(\d+)'),
+                            ('stock',StockEntry,'batch_uuid',r'/api/stock/(\d+)'),
+                            ('shopping',ShoppingListItem,'item_uuid',r'/api/shopping-list/(\d+)')]:
+                            match=re.match(pattern,path)
+                            if match:
+                                row=snapshot.get(model,int(match[1]))
+                                assertions[kind+':'+match[1]]=[getattr(row,field),row.revision] if row else ['missing',1]
+                                if kind=='stock' and '/photos' in path and 'X-Vorrat-Batch' not in headers and row:
+                                    headers['X-Vorrat-Batch']=row.batch_uuid
+                        if path=='/api/shopping-list/done':
+                            for row in snapshot.query(ShoppingListItem).filter(ShoppingListItem.done.is_(True)):
+                                assertions['shopping:'+str(row.id)]=[row.item_uuid,row.revision]
+                        body=kwargs.get('json')
+                        if isinstance(body,dict):
+                            body=dict(body);kwargs['json']=body
+                            if path in {'/api/stock','/api/shopping-list'} or (path.startswith('/api/shopping-list/') and body.get('product_id') is not None):
+                                product=snapshot.get(Product,body.get('product_id',-1))
+                                body.setdefault('product_uuid',product.product_uuid if product else 'missing')
+                                body.setdefault('product_revision',product.revision if product else 1)
+                            if path.endswith('/merge'):
+                                product=snapshot.get(Product,body.get('into_product_id',-1))
+                                body.setdefault('into_product_uuid',product.product_uuid if product else 'missing')
+                                body.setdefault('into_revision',product.revision if product else 1)
+                            if path.startswith('/api/stock/bulk/'):
+                                body.setdefault('targets',{str(i):[r.batch_uuid,r.revision] if (r:=snapshot.get(StockEntry,i)) else ['missing',1] for i in body.get('entry_ids',[])})
+                        if path.startswith('/api/stock/undo/'):
+                            row=snapshot.get(ConsumptionLog,int(path.rsplit('/',1)[1]))
+                            if row:headers.setdefault('X-Vorrat-Operation',row.operation_uuid)
+                    headers.setdefault('X-Vorrat-Objects',json.dumps(assertions))
+                    kwargs['headers']=headers
+                return original_request(method,url,**kwargs)
+            test_client.request=pinned_request
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)

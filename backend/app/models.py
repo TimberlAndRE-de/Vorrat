@@ -9,6 +9,7 @@ from app.db import Base
 
 class Location(Base):
     __tablename__ = "locations"
+    location_uuid: Mapped[str] = mapped_column(String(36),unique=True,default=lambda:str(uuid.uuid4()))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String, unique=True)
@@ -32,6 +33,8 @@ class Product(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     product_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default='0')
     barcode: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String)
     image_url: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -125,6 +128,7 @@ class StockEntry(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     batch_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
     amount: Mapped[float] = mapped_column(Float)
@@ -228,6 +232,8 @@ class ShoppingListItem(Base):
     __tablename__ = "shopping_list_items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    item_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"), nullable=True)
     name: Mapped[str | None] = mapped_column(String, nullable=True)
     amount: Mapped[float] = mapped_column(Float, default=1)
@@ -258,6 +264,11 @@ class ConsumptionLog(Base):
     __tablename__ = "consumption_log"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    operation_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
+    product_uuid: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    product_name_snapshot: Mapped[str | None] = mapped_column(String, nullable=True)
+    undone: Mapped[bool] = mapped_column(Boolean, default=False, server_default='0')
+    restored_batch_uuid: Mapped[str | None] = mapped_column(String(36), nullable=True)
     activity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     undo_expiry_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
@@ -285,9 +296,9 @@ class ConsumptionLog(Base):
     # leave `undoable` at its default False (and never offered Undo in the
     # UI), so their snapshot columns stay null and undo_consume rejects them.
     # Undo reconstructs the removed portion from (product_id, amount, price)
-    # plus these columns, then deletes the log -- so it can only ever run
-    # once.
+    # plus these columns. Retained receipts make retries idempotent.
     undoable: Mapped[bool] = mapped_column(Boolean, server_default="0", default=False)
+    undo_location_uuid: Mapped[str | None] = mapped_column(String(36),nullable=True)
     undo_location_id: Mapped[int | None] = mapped_column(nullable=True)
     undo_best_before_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     undo_purchased_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -312,6 +323,7 @@ class HouseholdActivity(Base):
     actor_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     kind: Mapped[str] = mapped_column(String(40))
     product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    product_uuid: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     batch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     shopping_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     product_name: Mapped[str | None] = mapped_column(String, nullable=True)

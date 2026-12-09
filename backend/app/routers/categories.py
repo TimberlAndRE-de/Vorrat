@@ -21,6 +21,6 @@ def delete_category(category_id: int, db: Session = Depends(get_db)):
     # Unlike Location, deleting a category doesn't block on products still
     # using it -- it just clears their category_id (#72's decision), since
     # a category isn't otherwise load-bearing the way a location is.
-    db.query(Product).filter(Product.category_id == category_id).update({"category_id": None})
+    db.query(Product).filter(Product.category_id == category_id).update({Product.category_id: None,Product.revision: Product.revision+1})
     db.delete(category)
     db.commit()

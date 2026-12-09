@@ -33,6 +33,7 @@ class Category implements NamedEntity {
 class Product {
   final int id;
   final String? productUuid;
+  final int revision;
   final String? barcode;
   // Alternate/extra scannable codes for this product (#208) -- e.g. a
   // different pack size or a regional/reprinted barcode for the same item --
@@ -64,6 +65,7 @@ class Product {
   Product({
     required this.id,
     this.productUuid,
+    this.revision=1,
     required this.name,
     this.barcode,
     this.extraBarcodes = const [],
@@ -84,6 +86,7 @@ class Product {
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         id: json['id'],
         productUuid: json['product_uuid'],
+        revision: json['revision'] as int? ?? 1,
         barcode: json['barcode'],
         extraBarcodes: (json['extra_barcodes'] as List?)?.cast<String>() ?? const [],
         name: json['name'],
@@ -133,8 +136,10 @@ class ProductPrefill {
 
 class StockItem {
   final int id;
+  final String quantityUnit;
   final String? batchUuid;
   final String? productUuid;
+  final int revision;
   final String expiryKind;
   final int productId;
   final int? locationId;
@@ -162,8 +167,10 @@ class StockItem {
 
   StockItem({
     required this.id,
+    this.quantityUnit='pcs',
     this.batchUuid,
     this.productUuid,
+    this.revision=1,
     this.expiryKind='best_before',
     required this.productId,
     required this.amount,
@@ -183,8 +190,10 @@ class StockItem {
 
   factory StockItem.fromJson(Map<String, dynamic> json) => StockItem(
         id: json['id'],
+        quantityUnit:json['product_quantity_unit'] ?? 'pcs',
         batchUuid: json['batch_uuid'],
         productUuid: json['product_uuid'],
+        revision: json['revision'] as int? ?? 1,
         expiryKind: json['expiry_kind'] ?? 'best_before',
         productId: json['product_id'],
         locationId: json['location_id'],
@@ -211,6 +220,10 @@ class StockItem {
 
 class ShoppingListItem {
   final int id;
+  final String? itemUuid;
+  final String? productUuid;
+  final int? productRevision;
+  final int revision;
   final int? productId;
   final String name;
   final double amount;
@@ -227,6 +240,10 @@ class ShoppingListItem {
 
   ShoppingListItem({
     required this.id,
+    this.itemUuid,
+    this.productUuid,
+    this.productRevision,
+    this.revision=1,
     required this.name,
     required this.amount,
     required this.done,
@@ -239,6 +256,10 @@ class ShoppingListItem {
 
   factory ShoppingListItem.fromJson(Map<String, dynamic> json) => ShoppingListItem(
         id: json['id'],
+        itemUuid: json['item_uuid'],
+        productUuid: json['product_uuid'],
+        productRevision: json['product_revision'],
+        revision: json['revision'] as int? ?? 1,
         productId: json['product_id'],
         name: json['name'],
         amount: (json['amount'] as num).toDouble(),
@@ -252,6 +273,7 @@ class ShoppingListItem {
 
 class ConsumptionLogEntry {
   final int id;
+  final String? productUuid;
   final int productId;
   final String productName;
   final double amount;
@@ -268,6 +290,7 @@ class ConsumptionLogEntry {
 
   ConsumptionLogEntry({
     required this.id,
+    this.productUuid,
     required this.productId,
     required this.productName,
     required this.amount,
@@ -279,6 +302,7 @@ class ConsumptionLogEntry {
 
   factory ConsumptionLogEntry.fromJson(Map<String, dynamic> json) => ConsumptionLogEntry(
         id: json['id'],
+        productUuid:json['product_uuid'],
         productId: json['product_id'],
         productName: json['product_name'],
         amount: (json['amount'] as num).toDouble(),

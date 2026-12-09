@@ -23,6 +23,7 @@ def entry_or_404(db, identifier, request):
     if not entry:
         raise HTTPException(404, 'Stock entry not found')
     expected = request.headers.get('X-Vorrat-Batch')
+    if expected is None and request.method!='GET':raise HTTPException(428,'batch_precondition_required')
     if expected is not None and expected != entry.batch_uuid:
         raise HTTPException(409, 'batch_identity_changed')
     return entry

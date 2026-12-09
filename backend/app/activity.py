@@ -37,6 +37,14 @@ def inventory_session(request: Request, db: Session = Depends(get_db)):
             if getattr(error.orig, 'sqlite_errorcode', 0) in {5, 6}:
                 raise HTTPException(503, 'inventory_busy', headers={'Retry-After': '1'}) from None
             raise
+    from app import preconditions
+    preconditions.parse(request,db)
+    if request.method not in {'GET','HEAD','OPTIONS'}:
+        import re
+        match=re.fullmatch(r'/api/(products|stock|shopping-list)/([1-9][0-9]*)(?:/(barcodes(?:/[^/]+)?|merge|consume|refresh-from-off|expiry-confirmation))?',path)
+        if match:
+            kind={'products':'product','stock':'stock','shopping-list':'shopping'}[match[1]]
+            preconditions.require(db,kind,int(match[2]))
     return db
 
 
@@ -47,6 +55,7 @@ def record(db, kind, *, product=None, batch_id=None, shopping_item_id=None, name
     actor = db.info.get('actor', (None, None))
     item = HouseholdActivity(occurred_at=time.time_ns() // 1000, actor_id=actor[0], actor_name=actor[1],
         kind=kind, product_id=product.id if product else None, batch_id=batch_id, shopping_item_id=shopping_item_id,
+        product_uuid=product.product_uuid if product else None,
         product_name=name if name is not None else product.name if product else None,
         quantity=quantity, unit=unit if unit is not None else product.quantity_unit if product else None,
         before=before or {}, after=after or {}, source=db.info.get('source', 'maintenance'),

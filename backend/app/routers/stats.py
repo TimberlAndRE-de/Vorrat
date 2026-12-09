@@ -26,7 +26,7 @@ def low_stock_products_query(db: Session):
     return (
         db.query(Product)
         .outerjoin(StockEntry, StockEntry.product_id == Product.id)
-        .filter(Product.low_stock_threshold.isnot(None))
+        .filter(Product.low_stock_threshold.isnot(None),Product.is_deleted.is_(False))
         .group_by(Product.id)
         .having(func.coalesce(func.sum(StockEntry.amount), 0) <= Product.low_stock_threshold)
     )
@@ -40,7 +40,7 @@ def get_stats(db: Session = Depends(get_db)):
     definitions can never drift between the stock list and this endpoint."""
     expiring_soon_days = get_app_settings(db).expiring_soon_days
 
-    total_products = db.query(Product).count()
+    total_products = db.query(Product).filter(Product.is_deleted.is_(False)).count()
     total_stock_entries = db.query(StockEntry).count()
 
     expired = 0

@@ -23,12 +23,12 @@ class FakeApiClient extends ApiClient {
   Future<List<Product>> listProducts({String? search, int? limit, int? offset}) async => [];
 
   @override
-  Future<void> deleteShoppingListItem(int id) async {
+  Future<void> deleteShoppingListItem(int id,{dynamic expected}) async {
     items.removeWhere((i) => i.id == id);
   }
 
   @override
-  Future<ShoppingListItem> createShoppingListItem({
+  Future<ShoppingListItem> createShoppingListItem({String? productUuid,int? productRevision,
     int? productId,
     String? name,
     double? amount,

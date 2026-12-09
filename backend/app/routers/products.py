@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app import preconditions
 from app.config import settings
 from app.activity import inventory_session as get_db
 from app.activity import record as activity_record, product_values, shopping_values
@@ -126,7 +127,7 @@ def list_products(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Product).options(joinedload(Product.category), selectinload(Product.barcodes))
+    query = db.query(Product).filter(Product.is_deleted.is_(False)).options(joinedload(Product.category), selectinload(Product.barcodes))
     if barcode:
         query = query.filter(Product.barcode == normalize_barcode(barcode))
     if search:
@@ -142,7 +143,7 @@ def list_products(
 @router.get("/{product_id}", response_model=ProductRead)
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     return product
 
@@ -293,7 +294,7 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
 @router.patch("/{product_id}", response_model=ProductRead)
 def update_product(product_id: int, payload: ProductUpdate, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     updates = payload.model_dump(exclude_unset=True)
     if "image_url" in updates and updates["image_url"] != product.image_url:
@@ -304,6 +305,12 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
         db, updates["barcode"], exclude_product_id=product_id
     ):
         raise HTTPException(409, "A product with this barcode already exists")
+    if 'quantity_unit' in updates and updates['quantity_unit']!=product.quantity_unit:
+        affected=(db.query(StockEntry.id).filter(StockEntry.product_id==product_id).first()
+                  or db.query(ConsumptionLog.id).filter(ConsumptionLog.product_id==product_id).first()
+                  or db.query(ShoppingListItem.id).filter(ShoppingListItem.product_id==product_id).first()
+                  or any(getattr(product,key) is not None for key in ('low_stock_threshold','target_stock_level','default_consume_amount')))
+        if affected:raise HTTPException(409,'unit_change_has_amounts')
     old_image_url = product.image_url
     for key, value in updates.items():
         setattr(product, key, value)
@@ -338,7 +345,7 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
     /api/barcode/{code} resolves it to this same product instead of falling
     through to the Open Food Facts "create a new product" flow."""
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     # Barcodes are one global namespace (#223): reject a code already claimed
     # by any product's primary barcode (including this product's own) or any
@@ -346,6 +353,7 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
     # to the wrong product.
     if _barcode_in_use(db, payload.code):
         raise HTTPException(409, "A product with this barcode already exists")
+    product.revision+=1
     db.add(ProductBarcode(product_id=product_id, code=payload.code))
     try:
         activity_record(db, 'product_updated', product=product,
@@ -361,7 +369,7 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
 @router.delete("/{product_id}/barcodes/{code}", response_model=ProductRead)
 def remove_product_barcode(product_id: int, code: str, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     code = normalize_barcode(code) or code
     barcode_row = (
@@ -371,6 +379,7 @@ def remove_product_barcode(product_id: int, code: str, db: Session = Depends(get
     )
     if not barcode_row:
         raise HTTPException(404, "Barcode not found for this product")
+    product.revision+=1
     db.delete(barcode_row)
     activity_record(db, 'product_updated', product=product,
                     before={'alternate_barcode': code}, after={'alternate_barcode': None})
@@ -387,7 +396,7 @@ async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db
     apply any changes via the existing PATCH endpoint. Doesn't write
     anything itself."""
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     if not product.barcode:
         raise HTTPException(409, "Product has no barcode to look up")
@@ -404,39 +413,34 @@ async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db
 
 @router.post("/{product_id}/merge", response_model=ProductRead)
 def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(get_db)):
-    """Folds `product_id` (the duplicate) into `into_product_id` (the keeper)
-    and deletes it, in one transaction (#333).
+    """Transfer live stock/shopping and aliases between equal-unit products.
 
-    Without this there is no recovery from a duplicate: delete_product refuses
-    while stock exists, so the only way out was deleting every batch by hand
-    -- which writes phantom `spoiled` rows into the consumption log -- and
-    re-entering them against the other product.
-
-    Everything that points at the duplicate is repointed rather than deleted,
-    including its consumption history: unlike delete_product, nothing here is
-    "a product that no longer exists", it's the same physical item under two
-    rows."""
+    Retain the source tombstone, consumption history and archived media with
+    their original lifetime. Both product snapshots are checked atomically.
+    """
     duplicate = db.get(Product, product_id)
     keeper = db.get(Product, payload.into_product_id)
-    if not duplicate or not keeper:
+    if not duplicate or not keeper or duplicate.is_deleted or keeper.is_deleted:
         raise HTTPException(404, "Product not found")
     if duplicate.id == keeper.id:
         raise HTTPException(400, "Cannot merge a product into itself")
 
+    preconditions.require(db,'product',keeper.id,[payload.into_product_uuid,payload.into_revision])
+    if duplicate.quantity_unit!=keeper.quantity_unit:raise HTTPException(409,'incompatible_units')
     activity_record(db, 'product_merged', product=duplicate,
                     before={'product_id': duplicate.id, 'name': duplicate.name},
                     after={'product_id': keeper.id, 'name': keeper.name})
     for entry in db.query(StockEntry).filter(StockEntry.product_id == duplicate.id).all():
-        activity_record(db, 'stock_reassigned', product=duplicate, batch_id=entry.id, quantity=entry.amount,
-                        before={'product_id': duplicate.id}, after={'product_id': keeper.id, 'product_name': keeper.name})
+        activity_record(db, 'stock_reassigned', product=keeper, batch_id=entry.id, quantity=entry.amount,
+                        before={'product_id': duplicate.id,'product_uuid':duplicate.product_uuid}, after={'product_id': keeper.id,'product_uuid':keeper.product_uuid, 'product_name': keeper.name})
     for item in db.query(ShoppingListItem).options(joinedload(ShoppingListItem.product)).filter(ShoppingListItem.product_id == duplicate.id).all():
         activity_record(db, 'shopping_updated', product=duplicate, shopping_item_id=item.id, quantity=item.amount,
-                        before={'product_id': duplicate.id}, after={'product_id': keeper.id, 'product_name': keeper.name})
+                        before={'product_id': duplicate.id,'product_uuid':duplicate.product_uuid}, after={'product_id': keeper.id,'product_uuid':keeper.product_uuid, 'product_name': keeper.name})
 
-    for model in (StockEntry, ConsumptionLog, ShoppingListItem, ProductBarcode):
-        db.query(model).filter(model.product_id == duplicate.id).update(
-            {model.product_id: keeper.id}
-        )
+    for model in (StockEntry, ShoppingListItem, ProductBarcode):
+        values={model.product_id:keeper.id}
+        if model in (StockEntry,ShoppingListItem):values[model.revision]=model.revision+1
+        db.query(model).filter(model.product_id == duplicate.id).update(values)
     # The duplicate's primary code survives as one of the keeper's alternates
     # -- that's the whole point of merging two rows for one physical item:
     # scanning either code afterwards has to resolve to the keeper. Skipped
@@ -449,7 +453,10 @@ def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(
     duplicate.barcode = None
 
     image_url = duplicate.image_url
-    db.delete(duplicate)
+    duplicate.is_deleted=True
+    duplicate.default_location_id=None
+    duplicate.category_id=None
+    keeper.revision+=1
     db.commit()
     # Only after the transaction succeeded -- same ordering as delete_product.
     # Legacy originals remain available to protected recovery.
@@ -460,7 +467,7 @@ def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(
 @router.delete("/{product_id}", status_code=204)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     has_stock = db.query(StockEntry).filter(StockEntry.product_id == product_id).first()
     if has_stock:
@@ -486,17 +493,15 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
         item.product_id = None
         activity_record(db, 'shopping_updated', product=product, shopping_item_id=item.id, name=item.name,
                         quantity=item.amount, unit=item.unit, before=before, after=shopping_values(item))
-    # ConsumptionLog rows reference this product too, but unlike StockEntry
-    # above we don't block the delete on them -- with PRAGMA foreign_keys=ON
-    # (db.py) a leftover row would otherwise turn this into a raw
-    # IntegrityError. Deliberately bulk-delete them instead: waste history
-    # for a product that no longer exists isn't meaningful to keep around.
-    logs = db.query(ConsumptionLog.id).filter(ConsumptionLog.product_id == product_id)
-    db.query(BatchPhoto).filter(BatchPhoto.consumption_log_id.in_(logs)).update({BatchPhoto.consumption_log_id: None}, synchronize_session=False)
-    db.query(ConsumptionLog).filter(ConsumptionLog.product_id == product_id).delete()
+    # Keep a tombstone: consumption, waste, activity and archived media retain
+    # their original lifetime. Ordinary catalog deletion never purges history.
     activity_record(db, 'product_deleted', product=product, before={'name': product.name})
     image_url = product.image_url
-    db.delete(product)
+    product.is_deleted=True
+    product.default_location_id=None
+    product.category_id=None
+    product.barcode=None
+    product.barcodes.clear()
     db.commit()
     # Same cleanup as upload_product_image's re-upload path -- an uploaded
     # (not pasted-URL) photo has no other referrer once its product is gone.

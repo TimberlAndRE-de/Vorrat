@@ -1,5 +1,6 @@
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/conflict_review.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -36,6 +37,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   int? _selectedLocationId;
   String? _imageUrl;
   bool _saving = false;
+  late Product _expectedProduct;
   bool _refreshingFromOff = false;
   late String? _barcode;
   bool _generatingQrLabel = false;
@@ -52,6 +54,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   void initState() {
     super.initState();
     final p = widget.product;
+    _expectedProduct=p;
     _nameController = TextEditingController(text: p.name);
     _categoryId = p.categoryId;
     _categoryName = p.categoryName;
@@ -164,10 +167,16 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         'name': _nameController.text,
         ..._payload(),
         if (_imageUrl != widget.product.imageUrl) 'image_url': _imageUrl,
-      });
+      },expected:_expectedProduct);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted){
+        final reviewed=await reviewConflict<Product>(context,e,()=>api.getProduct(_expectedProduct.id),
+          (row)=>row.productUuid==_expectedProduct.productUuid && row.quantityUnit==_expectedProduct.quantityUnit,
+          (row)=>'${row.name}\n${row.quantityUnit}\n${row.lowStockThreshold ?? ""}\n${row.targetStockLevel ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedProduct=reviewed);
+      }
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(
@@ -183,7 +192,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _refreshingFromOff = true);
     final api = context.read<ApiClient>();
     try {
-      final data = await api.refreshProductFromOff(widget.product.id);
+      final data = await api.refreshProductFromOff(widget.product.id,expected:_expectedProduct);
       if (!mounted) return;
       final offCategory = data['category'] as String?;
       if (offCategory != null) {
@@ -224,9 +233,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       final updated = await api.updateProduct(widget.product.id, {
         'barcode': 'VORRAT-${widget.product.id}',
-      });
+      },expected:_expectedProduct);
       if (!mounted) return;
-      setState(() => _barcode = updated.barcode);
+      setState(() { _barcode = updated.barcode; _expectedProduct=updated; });
       await _showQrLabelDialog();
     } catch (e) {
       if (mounted) {
@@ -280,10 +289,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _barcodeBusy = true);
     final api = context.read<ApiClient>();
     try {
-      final updated = await api.addProductBarcode(widget.product.id, code);
+      final updated = await api.addProductBarcode(widget.product.id, code,expected:_expectedProduct);
       if (!mounted) return;
       setState(() {
         _extraBarcodes = updated.extraBarcodes;
+        _expectedProduct=updated;
         _newBarcodeController.clear();
       });
     } catch (e) {
@@ -302,9 +312,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _barcodeBusy = true);
     final api = context.read<ApiClient>();
     try {
-      final updated = await api.removeProductBarcode(widget.product.id, code);
+      final updated = await api.removeProductBarcode(widget.product.id, code,expected:_expectedProduct);
       if (!mounted) return;
-      setState(() => _extraBarcodes = updated.extraBarcodes);
+      setState(() { _extraBarcodes = updated.extraBarcodes; _expectedProduct=updated; });
     } catch (e) {
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;

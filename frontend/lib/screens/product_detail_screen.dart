@@ -188,8 +188,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final api = context.read<ApiClient>();
     try {
       int productId;
+      late Product intentProduct;
       if (widget.existingProduct != null) {
-        productId = widget.existingProduct!.id;
+        productId = widget.existingProduct!.id;intentProduct=widget.existingProduct!;
       } else {
         Product? useExisting;
         final match = await _findExactNameMatch(_nameController.text);
@@ -197,7 +198,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           useExisting = match;
         }
         if (useExisting != null) {
-          productId = useExisting.id;
+          productId = useExisting.id;intentProduct=useExisting;
           // A scanned barcode wasn't stored anywhere in this case (the
           // existing product was reused instead of creating a new one) --
           // attach it now, if the existing product doesn't already have a
@@ -205,7 +206,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           // locally next time instead of hitting Open Food Facts and this
           // same dialog again.
           if (widget.barcode != null && useExisting.barcode == null) {
-            await api.updateProduct(useExisting.id, {'barcode': widget.barcode});
+            intentProduct=await api.updateProduct(useExisting.id, {'barcode': widget.barcode},expected:useExisting);
           }
         } else {
           final created = await api.createProduct({
@@ -215,11 +216,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             'category_id': await _resolveCategoryId(),
             'quantity_unit': _quantityUnit.isEmpty ? 'pcs' : _quantityUnit,
           });
-          productId = created.id;
+          productId = created.id;intentProduct=created;
         }
       }
       final values = {
-        'product_id': productId,
+        'product_id': productId,'product_uuid':intentProduct.productUuid,'product_revision':intentProduct.revision,
         'location_id': _selectedLocationId,
         'amount': amount,
         'best_before_date': _doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,

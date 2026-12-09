@@ -352,21 +352,21 @@ class StockProvider extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> delete(int id) async {
-    await api.deleteStock(id);
+  Future<void> delete(int id,{StockItem? expected}) async {
+    await api.deleteStock(id,expected:expected);
     await refresh();
   }
 
   /// Returns the ConsumptionLog id from the backend response, needed to
   /// later call [undoConsume] if the caller offers an Undo action (#160).
-  Future<int> consume(int id, double amount, {String reason = 'used'}) async {
-    final logId = await api.consumeStock(id, amount, reason: reason);
+  Future<int> consume(int id, double amount, {String reason = 'used',StockItem? expected}) async {
+    final logId = await api.consumeStock(id, amount, reason: reason,expected:expected);
     await refresh();
     return logId;
   }
 
-  Future<void> markOpened(int id) async {
-    await api.markStockOpened(id);
+  Future<void> markOpened(int id,{StockItem? expected}) async {
+    await api.markStockOpened(id,expected:expected);
     await refresh();
   }
 
@@ -387,20 +387,20 @@ class StockProvider extends ChangeNotifier {
   /// all-or-nothing bulk endpoint and refreshes, same shape as the
   /// single-entry methods above. Returns the count the backend reports
   /// acted on.
-  Future<int> bulkConsume(List<int> ids, {String reason = 'used'}) async {
-    final count = await api.bulkConsumeStock(ids, reason: reason);
+  Future<int> bulkConsume(List<int> ids, {String reason = 'used',List<StockItem>? expected}) async {
+    final count = await api.bulkConsumeStock(ids, reason: reason,expected:expected);
     await refresh();
     return count;
   }
 
-  Future<int> bulkDelete(List<int> ids) async {
-    final count = await api.bulkDeleteStock(ids);
+  Future<int> bulkDelete(List<int> ids,{List<StockItem>? expected}) async {
+    final count = await api.bulkDeleteStock(ids,expected:expected);
     await refresh();
     return count;
   }
 
-  Future<int> bulkMove(List<int> ids, int locationId) async {
-    final count = await api.bulkMoveStock(ids, locationId);
+  Future<int> bulkMove(List<int> ids, int locationId,{List<StockItem>? expected}) async {
+    final count = await api.bulkMoveStock(ids, locationId,expected:expected);
     await refresh();
     return count;
   }

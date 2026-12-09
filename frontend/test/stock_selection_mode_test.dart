@@ -45,19 +45,20 @@ class FakeApiClient extends ApiClient {
       AppSettingsData(expiringSoonDays: 3, currency: 'EUR');
 
   @override
-  Future<int> bulkConsumeStock(List<int> entryIds, {String reason = 'used'}) async {
+  Future<int> bulkConsumeStock(List<int> entryIds, {String reason = 'used',dynamic expected,
+}) async {
     bulkConsumedIds = entryIds;
     return entryIds.length;
   }
 
   @override
-  Future<int> bulkDeleteStock(List<int> entryIds) async {
+  Future<int> bulkDeleteStock(List<int> entryIds,{dynamic expected}) async {
     bulkDeletedIds = entryIds;
     return entryIds.length;
   }
 
   @override
-  Future<int> bulkMoveStock(List<int> entryIds, int locationId) async {
+  Future<int> bulkMoveStock(List<int> entryIds, int locationId,{dynamic expected}) async {
     bulkMovedIds = entryIds;
     bulkMovedLocationId = locationId;
     return entryIds.length;

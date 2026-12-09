@@ -72,6 +72,7 @@ class ProductRead(BaseModel):
 
     id: int
     product_uuid: str
+    revision: int
     barcode: str | None
     extra_barcodes: list[str]
     name: str
@@ -94,6 +95,8 @@ class ProductMerge(BaseModel):
     """Body for POST /api/products/{id}/merge -- the product being kept."""
 
     into_product_id: int
+    into_product_uuid: str
+    into_revision: int
 
 
 class ProductBarcodeCreate(BaseModel):
@@ -103,6 +106,8 @@ class ProductBarcodeCreate(BaseModel):
 
 
 class StockEntryCreate(BaseModel):
+    product_uuid: str
+    product_revision: int
     product_id: int
     location_id: int | None = None
     amount: float = Field(gt=0, allow_inf_nan=False)
@@ -134,6 +139,7 @@ class StockEntryRead(BaseModel):
 
     id: int
     batch_uuid: str
+    revision: int
     product_uuid: str
     product_id: int
     location_id: int | None
@@ -155,6 +161,7 @@ class StockConsumeResult(BaseModel):
 
     entry: StockEntryRead | None
     consumption_log_id: int
+    operation_uuid: str
 
 
 class StockOverviewItem(StockEntryRead):
@@ -176,6 +183,7 @@ class StockOverviewItem(StockEntryRead):
 
 class BulkStockEntryIds(BaseModel):
     entry_ids: list[int] = Field(min_length=1)
+    targets: dict[str,list[str | int]]
 
 
 class BulkStockConsume(BulkStockEntryIds):
@@ -214,6 +222,8 @@ class ConsumptionLogRead(BaseModel):
 
     id: int
     product_id: int
+    product_uuid: str | None = None
+    operation_uuid: str
     amount: float
     reason: str
     quantity_unit: str | None = None
@@ -281,6 +291,8 @@ class StatsRead(BaseModel):
 
 
 class ShoppingListItemCreate(BaseModel):
+    product_uuid: str | None = None
+    product_revision: int | None = None
     product_id: int | None = None
     name: str | None = Field(default=None, min_length=1)
     amount: float = Field(default=1, gt=0, allow_inf_nan=False)
@@ -303,6 +315,8 @@ class ShoppingListItemCreate(BaseModel):
 
 
 class ShoppingListItemUpdate(BaseModel):
+    product_uuid: str | None = None
+    product_revision: int | None = None
     product_id: int | None = None
     name: str | None = Field(default=None, min_length=1)
     amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
@@ -314,9 +328,13 @@ class ShoppingListItemUpdate(BaseModel):
 
 
 class ShoppingListItemRead(BaseModel):
+    product_uuid: str | None
+    product_revision: int | None
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    item_uuid: str
+    revision: int
     product_id: int | None
     name: str
     amount: float

@@ -24,7 +24,8 @@ def stock(client, product=None):
 
 
 def upload(client, entry, content=PNG_BYTES, mime='image/png', **fields):
-    return client.post(f"/api/stock/{entry['id']}/photos", files={'file': ('../../private.png', content, mime)}, data=fields)
+    return client.post(f"/api/stock/{entry['id']}/photos", files={'file': ('../../private.png', content, mime)}, data=fields,
+                       headers={'X-Vorrat-Batch':entry['batch_uuid']} if entry.get('batch_uuid') else {})
 
 
 def test_independent_batch_collections_thumbnails_and_private_activity(client):
@@ -168,14 +169,14 @@ def test_concurrent_uploads_respect_batch_limit(client, tmp_path):
     Base.metadata.create_all(engine); factory=sessionmaker(bind=engine,expire_on_commit=False)
     with factory() as db:
         product=Product(name='Concurrent');db.add(product);db.flush()
-        entry=StockEntry(product_id=product.id,amount=1);db.add(entry);db.commit(); identifier=entry.id
+        entry=StockEntry(product_id=product.id,amount=1);db.add(entry);db.commit(); identifier=entry.id; lifetime=entry.batch_uuid
     def dependency():
         with factory() as db: yield db
     previous=app.dependency_overrides[get_db];app.dependency_overrides[get_db]=dependency
     try:
-        for _ in range(11): assert upload(client,{'id':identifier}).status_code == 201
+        for _ in range(11): assert upload(client,{'id':identifier,'batch_uuid':lifetime}).status_code == 201
         with ThreadPoolExecutor(2) as pool:
-            statuses=list(pool.map(lambda _:upload(client,{'id':identifier}).status_code,range(2)))
+            statuses=list(pool.map(lambda _:upload(client,{'id':identifier,'batch_uuid':lifetime}).status_code,range(2)))
         assert sorted(statuses)==[201,409]
         with factory() as db: assert len(db.scalars(select(BatchPhoto)).all())==12
     finally:
@@ -289,7 +290,7 @@ def test_legacy_provenance_survives_numeric_product_reuse_and_rejects_cross_prod
     assert client.delete(f"/api/stock/{other_entry['id']}").status_code == 204
     assert client.delete(f"/api/products/{other['id']}").status_code == 204
     replacement, batch = stock(client)
-    assert replacement['id'] == product['id'] and replacement['product_uuid'] != product['product_uuid']
+    assert replacement['id'] > other['id'] and replacement['product_uuid'] != product['product_uuid']  # Tombstones preserve catalog lifetimes.
     assert client.get('/api/legacy-product-images',params={'product_id':replacement['id'],'product_uuid':replacement['product_uuid']}).json() == []
     assert client.get('/api/legacy-product-images',params={'product_id':replacement['id'],'product_uuid':product['product_uuid']}).status_code == 409
     assert client.post(f"/api/stock/{batch['id']}/photos/from-legacy",json={'legacy_id':'legacy-lifetime'}).status_code == 409

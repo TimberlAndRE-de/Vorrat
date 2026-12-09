@@ -21,7 +21,7 @@ async def lookup_barcode(code: str, db: Session = Depends(get_db)):
         extra = db.query(ProductBarcode).filter(ProductBarcode.code == code).first()
         if extra:
             product = db.get(Product, extra.product_id)
-    if product:
+    if product and not product.is_deleted:
         return {"source": "local", "product": ProductRead.model_validate(product)}
 
     try:

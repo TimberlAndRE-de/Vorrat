@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'conflict_review.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart';
@@ -40,10 +41,12 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   int? _categoryId;
   bool _saving = false;
+  late ShoppingListItem _expectedItem;
 
   @override
   void initState() {
     super.initState();
+    _expectedItem=widget.item;
     _nameController = TextEditingController(text: widget.item.name);
     _amountController = TextEditingController(text: formatAmount(widget.item.amount));
     _unitController = TextEditingController(text: widget.item.unit ?? '');
@@ -79,10 +82,17 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
         'amount': amount,
         'unit': unit.isEmpty ? null : unit,
         'category_id': _categoryId,
-      });
+      },expected:_expectedItem);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted){
+        final reviewed=await reviewConflict<ShoppingListItem>(context,e,() async {
+          final rows=await context.read<ApiClient>().listShoppingList();return rows.where((row)=>row.id==_expectedItem.id).firstOrNull;
+        },(row)=>row.itemUuid==_expectedItem.itemUuid && row.productUuid==_expectedItem.productUuid && row.unit==_expectedItem.unit,
+        (row)=>'${row.name}\n${row.amount} ${row.unit ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedItem=reviewed);
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,

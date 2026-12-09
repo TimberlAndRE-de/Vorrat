@@ -735,5 +735,12 @@
   "smartAcknowledge": "Acknowledge notification",
   "smartTokenRead": "Read shared notification events and summaries",
   "smartTokenAck": "Acknowledge notification events only",
-  "smartOpenedShelfLife": "Opened shelf-life deadline"
+  "smartOpenedShelfLife": "Opened shelf-life deadline",
+  "objectConflict": "This item changed. Your input is kept. Refresh and review the current values before saving again.",
+  "unitConflict": "Units cannot change while quantities, thresholds or history exist. Create a separate product with the intended unit.",
+  "mergeUnitConflict": "Only products with exactly the same quantity unit can be merged.",
+  "historicalUnknown": "Historical product identity unknown",
+  "undoUnavailable": "This operation can no longer be restored. Its historical record is preserved.",
+  "reviewCurrentValues": "Review current values",
+  "keepEditableInput": "Keep my input for review"
 }
