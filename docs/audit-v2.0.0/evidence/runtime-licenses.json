@@ -1,0 +1,561 @@
+{
+  "os": [
+    {
+      "name": "alpine-baselayout",
+      "version": "3.7.2-r0",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "alpine-baselayout-data",
+      "version": "3.7.2-r0",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "alpine-keys",
+      "version": "2.6-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "alpine-release",
+      "version": "3.23.8-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "apk-tools",
+      "version": "3.0.11-r0",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "brotli-libs",
+      "version": "1.2.1-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "busybox",
+      "version": "1.37.0-r31",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "busybox-binsh",
+      "version": "1.37.0-r31",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "ca-certificates-bundle",
+      "version": "20261020-r0",
+      "license_metadata": "MPL-2.0 AND MIT"
+    },
+    {
+      "name": "cairo",
+      "version": "1.18.4-r0",
+      "license_metadata": "LGPL-2.1-or-later OR MPL-1.1"
+    },
+    {
+      "name": "fontconfig",
+      "version": "2.17.1-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "freetype",
+      "version": "2.14.3-r0",
+      "license_metadata": "FTL OR GPL-2.0-or-later"
+    },
+    {
+      "name": "fribidi",
+      "version": "1.0.16-r2",
+      "license_metadata": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "gdbm",
+      "version": "1.26-r0",
+      "license_metadata": "GPL-3.0-or-later"
+    },
+    {
+      "name": "giflib",
+      "version": "5.2.2-r2",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "glib",
+      "version": "2.86.5-r0",
+      "license_metadata": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "graphite2",
+      "version": "1.3.14-r6",
+      "license_metadata": "LGPL-2.1-or-later OR MPL-1.1"
+    },
+    {
+      "name": "harfbuzz",
+      "version": "12.2.0-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "icu-data-en",
+      "version": "76.1-r1",
+      "license_metadata": "ICU"
+    },
+    {
+      "name": "icu-libs",
+      "version": "76.1-r1",
+      "license_metadata": "ICU"
+    },
+    {
+      "name": "leptonica",
+      "version": "1.86.0-r0",
+      "license_metadata": "custom"
+    },
+    {
+      "name": "libapk",
+      "version": "3.0.11-r0",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "libblkid",
+      "version": "2.41.6-r1",
+      "license_metadata": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "libbsd",
+      "version": "0.12.2-r0",
+      "license_metadata": "BSD-3-Clause"
+    },
+    {
+      "name": "libbz2",
+      "version": "1.0.8-r6",
+      "license_metadata": "bzip2-1.0.6"
+    },
+    {
+      "name": "libcrypto3",
+      "version": "3.5.10-r0",
+      "license_metadata": "Apache-2.0"
+    },
+    {
+      "name": "libeconf",
+      "version": "0.8.3-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libexpat",
+      "version": "2.11.0-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libffi",
+      "version": "3.8.3-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libgcc",
+      "version": "15.2.0-r2",
+      "license_metadata": "GPL-2.0-or-later AND LGPL-2.1-or-later"
+    },
+    {
+      "name": "libgomp",
+      "version": "15.2.0-r2",
+      "license_metadata": "GPL-2.0-or-later AND LGPL-2.1-or-later"
+    },
+    {
+      "name": "libintl",
+      "version": "0.24.1-r1",
+      "license_metadata": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "libjpeg-turbo",
+      "version": "3.1.2-r0",
+      "license_metadata": "BSD-3-Clause AND IJG AND Zlib"
+    },
+    {
+      "name": "libmd",
+      "version": "1.1.0-r0",
+      "license_metadata": "BSD-3-Clause AND BSD-2-Clause AND ISC AND Beerware AND Public Domain"
+    },
+    {
+      "name": "libmount",
+      "version": "2.41.6-r1",
+      "license_metadata": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "libncursesw",
+      "version": "6.5_p20251123-r0",
+      "license_metadata": "X11"
+    },
+    {
+      "name": "libpanelw",
+      "version": "6.5_p20251123-r0",
+      "license_metadata": "X11"
+    },
+    {
+      "name": "libpng",
+      "version": "1.6.59-r0",
+      "license_metadata": "Libpng"
+    },
+    {
+      "name": "libsharpyuv",
+      "version": "1.6.0-r0",
+      "license_metadata": "BSD-3-Clause"
+    },
+    {
+      "name": "libssl3",
+      "version": "3.5.10-r0",
+      "license_metadata": "Apache-2.0"
+    },
+    {
+      "name": "libstdc++",
+      "version": "15.2.0-r2",
+      "license_metadata": "GPL-2.0-or-later AND LGPL-2.1-or-later"
+    },
+    {
+      "name": "libwebp",
+      "version": "1.6.0-r0",
+      "license_metadata": "BSD-3-Clause"
+    },
+    {
+      "name": "libwebpmux",
+      "version": "1.6.0-r0",
+      "license_metadata": "BSD-3-Clause"
+    },
+    {
+      "name": "libx11",
+      "version": "1.8.12-r1",
+      "license_metadata": "X11"
+    },
+    {
+      "name": "libxau",
+      "version": "1.0.12-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libxcb",
+      "version": "1.17.0-r1",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libxdmcp",
+      "version": "1.1.5-r1",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libxext",
+      "version": "1.3.6-r2",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libxft",
+      "version": "2.3.9-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "libxrender",
+      "version": "0.9.12-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "mpdecimal",
+      "version": "4.0.1-r0",
+      "license_metadata": "BSD-2-Clause"
+    },
+    {
+      "name": "musl",
+      "version": "1.2.5-r24",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "musl-utils",
+      "version": "1.2.5-r24",
+      "license_metadata": "MIT AND BSD-2-Clause AND GPL-2.0-or-later"
+    },
+    {
+      "name": "ncurses-terminfo-base",
+      "version": "6.5_p20251123-r0",
+      "license_metadata": "X11"
+    },
+    {
+      "name": "pango",
+      "version": "1.56.4-r0",
+      "license_metadata": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "pcre2",
+      "version": "10.49-r0",
+      "license_metadata": "BSD-3-Clause"
+    },
+    {
+      "name": "pixman",
+      "version": "0.46.4-r0",
+      "license_metadata": "MIT"
+    },
+    {
+      "name": "pyc",
+      "version": "3.12.16-r0",
+      "license_metadata": "PSF-2.0"
+    },
+    {
+      "name": "python3",
+      "version": "3.12.16-r0",
+      "license_metadata": "PSF-2.0"
+    },
+    {
+      "name": "python3-pyc",
+      "version": "3.12.16-r0",
+      "license_metadata": "PSF-2.0"
+    },
+    {
+      "name": "python3-pycache-pyc0",
+      "version": "3.12.16-r0",
+      "license_metadata": "PSF-2.0"
+    },
+    {
+      "name": "readline",
+      "version": "8.3.1-r0",
+      "license_metadata": "GPL-3.0-or-later"
+    },
+    {
+      "name": "scanelf",
+      "version": "1.3.8-r2",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "sqlite-libs",
+      "version": "3.53.4-r0",
+      "license_metadata": "blessing"
+    },
+    {
+      "name": "ssl_client",
+      "version": "1.37.0-r31",
+      "license_metadata": "GPL-2.0-only"
+    },
+    {
+      "name": "tesseract-ocr",
+      "version": "5.5.1-r0",
+      "license_metadata": "Apache-2.0"
+    },
+    {
+      "name": "tiff",
+      "version": "4.7.2-r0",
+      "license_metadata": "libtiff"
+    },
+    {
+      "name": "xz-libs",
+      "version": "5.8.5-r0",
+      "license_metadata": "GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later"
+    },
+    {
+      "name": "zlib",
+      "version": "1.4-r0",
+      "license_metadata": "Zlib"
+    },
+    {
+      "name": "zstd-libs",
+      "version": "1.6.0-r1",
+      "license_metadata": "BSD-3-Clause OR GPL-2.0-or-later"
+    }
+  ],
+  "python": [
+    {
+      "name": "alembic",
+      "version": "1.18.5",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "annotated-doc",
+      "version": "0.0.4",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "annotated-types",
+      "version": "0.7.0",
+      "license_expression": null,
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "anyio",
+      "version": "4.14.2",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "argon2-cffi",
+      "version": "25.1.0",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "argon2-cffi-bindings",
+      "version": "26.2.0",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "certifi",
+      "version": "2026.11.20",
+      "license_expression": null,
+      "license_metadata_excerpt": "MPL-2.0"
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1",
+      "license_expression": "MIT-0",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "click",
+      "version": "8.4.2",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "fastapi",
+      "version": "0.139.0",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "greenlet",
+      "version": "3.5.3",
+      "license_expression": "MIT AND PSF-2.0",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0",
+      "license_expression": null,
+      "license_metadata_excerpt": "MIT"
+    },
+    {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "httptools",
+      "version": "0.8.0",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "httpx",
+      "version": "0.28.1",
+      "license_expression": null,
+      "license_metadata_excerpt": "BSD-3-Clause"
+    },
+    {
+      "name": "idna",
+      "version": "3.18",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "Mako",
+      "version": "1.3.12",
+      "license_expression": null,
+      "license_metadata_excerpt": "MIT"
+    },
+    {
+      "name": "MarkupSafe",
+      "version": "3.0.3",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "pillow",
+      "version": "13.0.0",
+      "license_expression": "MIT-CMU",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "pycparser",
+      "version": "3.12",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "pydantic",
+      "version": "2.13.4",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "pydantic-settings",
+      "version": "2.14.2",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "pydantic_core",
+      "version": "2.46.4",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "python-dotenv",
+      "version": "1.2.2",
+      "license_expression": null,
+      "license_metadata_excerpt": "BSD-3-Clause"
+    },
+    {
+      "name": "python-multipart",
+      "version": "0.0.32",
+      "license_expression": "Apache-2.0",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "PyYAML",
+      "version": "6.0.3",
+      "license_expression": null,
+      "license_metadata_excerpt": "MIT"
+    },
+    {
+      "name": "SQLAlchemy",
+      "version": "2.0.51",
+      "license_expression": null,
+      "license_metadata_excerpt": "MIT"
+    },
+    {
+      "name": "starlette",
+      "version": "1.3.1",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.2",
+      "license_expression": "MIT",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "typing_extensions",
+      "version": "4.16.0",
+      "license_expression": "PSF-2.0",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.51.0",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    },
+    {
+      "name": "uvloop",
+      "version": "0.22.1",
+      "license_expression": null,
+      "license_metadata_excerpt": "MIT License"
+    },
+    {
+      "name": "watchfiles",
+      "version": "1.2.0",
+      "license_expression": null,
+      "license_metadata_excerpt": "MIT"
+    },
+    {
+      "name": "websockets",
+      "version": "16.1",
+      "license_expression": "BSD-3-Clause",
+      "license_metadata_excerpt": ""
+    }
+  ],
+  "note": "Installed metadata, not a complete transitive source/license compatibility certification. OCR license is bundled separately in /app/ocr-data/LICENSE."
+}

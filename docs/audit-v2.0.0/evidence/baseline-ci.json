@@ -1,0 +1,13 @@
+{
+  "baseline": "971d723280dd0f15515ed4c1a03e0c60b933fc0c",
+  "run": {
+    "id": 48366475122,
+    "url": "https://github.com/TimberlAndRE-de/Vorrat/actions/runs/48366475122",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "push"
+  },
+  "review_context": "pr-review-context.json",
+  "rulesets": "repository-rules.json",
+  "restrictions": "Audit-only: no application, workflow, dependency, production or release changes."
+}

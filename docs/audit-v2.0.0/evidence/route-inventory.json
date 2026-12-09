@@ -1,0 +1,512 @@
+[
+  {
+    "path": "/api/auth/login",
+    "method": "POST",
+    "session_policy": "public",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/session",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/activity",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/logout",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/logout-all",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/password",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/users",
+    "method": "GET",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/users",
+    "method": "POST",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/users/{user_id}",
+    "method": "PATCH",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/users/{user_id}",
+    "method": "DELETE",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/activity",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/activity/actors",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/activity/products",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/photos",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/photos",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/batch-photos/{photo_id}/thumbnail",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/batch-photos/{photo_id}/image",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/photos/{photo_id}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/legacy-product-images",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/legacy-product-images/{legacy_id}/image",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/photos/from-legacy",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/ocr/expiry-label",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/ocr",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/photos/{photo_id}/ocr",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{stock_id}/expiry-confirmation",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/barcode/interpret",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/notification-preferences",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/notification-preferences",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/notification-events",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "notifications:read"
+  },
+  {
+    "path": "/api/notification-events/{event_id}/ack",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": "notifications:ack"
+  },
+  {
+    "path": "/api/notification-summary",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "notifications:read"
+  },
+  {
+    "path": "/api/auth/preferences",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/preferences",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/preferences",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/tokens",
+    "method": "GET",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/tokens",
+    "method": "POST",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/auth/tokens/{token_id}",
+    "method": "DELETE",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/expiry",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "expiry:read"
+  },
+  {
+    "path": "/uploads/{filename}",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/locations",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "inventory:read"
+  },
+  {
+    "path": "/api/locations",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/locations/{item_id}",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/locations/{location_id}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/categories",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "inventory:read"
+  },
+  {
+    "path": "/api/categories",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/categories/{item_id}",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/categories/{category_id}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "inventory:read"
+  },
+  {
+    "path": "/api/products",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products/{product_id}",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "inventory:read"
+  },
+  {
+    "path": "/api/products/{product_id}",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products/{product_id}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products/{product_id}/barcodes",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products/{product_id}/barcodes/{code}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products/{product_id}/refresh-from-off",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/products/{product_id}/merge",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "inventory:read"
+  },
+  {
+    "path": "/api/stock",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/export.csv",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/import.csv",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/bulk/consume",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/bulk/delete",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/bulk/move",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{entry_id}",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{entry_id}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/{entry_id}/consume",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stock/undo/{log_id}",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/barcode/{code}",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/settings",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/settings",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/consumption-log",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/consumption-log/export.csv",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/stats",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": "statistics:read"
+  },
+  {
+    "path": "/api/shopping-list",
+    "method": "GET",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/shopping-list",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/shopping-list/done",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/shopping-list/add-low-stock",
+    "method": "POST",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/shopping-list/{item_id}",
+    "method": "PATCH",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/shopping-list/{item_id}",
+    "method": "DELETE",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/api/health",
+    "method": "GET",
+    "session_policy": "public",
+    "integration_scope": null
+  },
+  {
+    "path": "/uploads/{filename}",
+    "method": "HEAD",
+    "session_policy": "member",
+    "integration_scope": null
+  },
+  {
+    "path": "/docs",
+    "method": "GET",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/redoc",
+    "method": "GET",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/openapi.json",
+    "method": "GET",
+    "session_policy": "admin",
+    "integration_scope": null
+  },
+  {
+    "path": "/docs/oauth2-redirect",
+    "method": "GET",
+    "session_policy": "admin",
+    "integration_scope": null
+  }
+]

@@ -1,0 +1,26 @@
+{"case":"batch-de-360x800","width":360.0,"height":800.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-de-360x800-keyboard300","width":360.0,"height":800.0,"keyboard_inset":300,"errors":["A RenderFlex overflowed by 104 pixels on the bottom."]}
+{"case":"batch-de-390x844","width":390.0,"height":844.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-de-390x844-keyboard300","width":390.0,"height":844.0,"keyboard_inset":300,"errors":["A RenderFlex overflowed by 4.0 pixels on the bottom."]}
+{"case":"batch-de-430x932","width":430.0,"height":932.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-de-768x1024","width":768.0,"height":1024.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-de-1440x900","width":1440.0,"height":900.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-de-1920x1080","width":1920.0,"height":1080.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-de-844x390","width":844.0,"height":390.0,"keyboard_inset":0,"errors":["A RenderFlex overflowed by 110 pixels on the bottom."]}
+{"case":"quantity-de","typed":"1,5","saved_amount":1.0}
+{"case":"use-by-de","stored_kind":"use_by","displayed_label":"MHD: 2028-02-29"}
+{"case":"old-calendar-de","date":"2020-01-01","exception":"'package:flutter/src/material/date_picker.dart': Failed assertion: line 235 pos 5: 'initialDate == null || !initialDate.isBefore(firstDate)': initialDate 2020-01-01 00:00:00.000 must be on or after firstDate 2025-12-09 00:00:00.000."}
+{"case":"notifications-large-text-de","width":360,"height":800,"scale":2,"errors":[]}
+{"case":"batch-en-360x800","width":360.0,"height":800.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-en-360x800-keyboard300","width":360.0,"height":800.0,"keyboard_inset":300,"errors":["A RenderFlex overflowed by 48 pixels on the bottom."]}
+{"case":"batch-en-390x844","width":390.0,"height":844.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-en-390x844-keyboard300","width":390.0,"height":844.0,"keyboard_inset":300,"errors":["A RenderFlex overflowed by 4.0 pixels on the bottom."]}
+{"case":"batch-en-430x932","width":430.0,"height":932.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-en-768x1024","width":768.0,"height":1024.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-en-1440x900","width":1440.0,"height":900.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-en-1920x1080","width":1920.0,"height":1080.0,"keyboard_inset":0,"errors":[]}
+{"case":"batch-en-844x390","width":844.0,"height":390.0,"keyboard_inset":0,"errors":["A RenderFlex overflowed by 110 pixels on the bottom."]}
+{"case":"quantity-en","typed":"1,5","saved_amount":1.0}
+{"case":"use-by-en","stored_kind":"use_by","displayed_label":"BBD: 2028-02-29"}
+{"case":"old-calendar-en","date":"2020-01-01","exception":"'package:flutter/src/material/date_picker.dart': Failed assertion: line 235 pos 5: 'initialDate == null || !initialDate.isBefore(firstDate)': initialDate 2020-01-01 00:00:00.000 must be on or after firstDate 2025-12-09 00:00:00.000."}
+{"case":"notifications-large-text-en","width":360,"height":800,"scale":2,"errors":[]}
