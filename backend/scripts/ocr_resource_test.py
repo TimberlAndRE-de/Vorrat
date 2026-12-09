@@ -19,7 +19,7 @@ def main():
     result=recognize(content.getvalue(),'image/png')
     assert any(row['date']=='2028-02-29' and row['kind']=='best_before' for row in result['candidates']),result
     elapsed=time.monotonic()-started
-    # Exercise the actual sandboxed decoder, not a mocked engine response.
+    # Exercise the actual resource-bounded decoder, not a mocked engine response.
     oversized=io.BytesIO();Image.new('1',(5000,4000)).save(oversized,format='PNG')
     for invalid in (b'not an image',oversized.getvalue()):
         try:recognize(invalid,'image/png')

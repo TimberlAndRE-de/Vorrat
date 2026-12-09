@@ -5,7 +5,7 @@
   "planned_release": "2.0.0",
   "original_audit_commit": "d6318a7f34362226660ce59624675414f728062c",
   "original_audit_recommendation": "NO-GO (unchanged)",
-  "assessment": "Remediation candidate for independent review, not release authorization. Final integration validation in progress.",
+  "assessment": "All application remediation implementations and local integrated checks passed; candidate for independent review only. Final exact HEAD and hosted CI are recorded in Draft PR #30. No physical acceptance or release authorization.",
   "release_authorized": false,
   "findings": [
     {
@@ -163,7 +163,8 @@
         "backend/alembic/versions/e020260002_hardening_indexes.py"
       ],
       "implementation_commits": [
-        "Package C implementation commit recorded in its Draft PR"
+        "97964adcd586c05d0c5c6b6c86513d25d1d4dc8c",
+        "Final test-fixture/documentation correction recorded in Draft PR #30"
       ],
       "regression_tests": [
         "backend/tests/test_off_response_security.py",
@@ -234,7 +235,8 @@
         "backend/alembic/versions/e020260002_hardening_indexes.py"
       ],
       "implementation_commits": [
-        "Package C implementation commit recorded in its Draft PR"
+        "97964adcd586c05d0c5c6b6c86513d25d1d4dc8c",
+        "Final test-fixture/documentation correction recorded in Draft PR #30"
       ],
       "regression_tests": [
         "backend/tests/test_off_response_security.py",
@@ -270,7 +272,8 @@
         "backend/alembic/versions/e020260002_hardening_indexes.py"
       ],
       "implementation_commits": [
-        "Package C implementation commit recorded in its Draft PR"
+        "97964adcd586c05d0c5c6b6c86513d25d1d4dc8c",
+        "Final test-fixture/documentation correction recorded in Draft PR #30"
       ],
       "regression_tests": [
         "backend/tests/test_off_response_security.py",
@@ -341,7 +344,8 @@
         "backend/alembic/versions/e020260002_hardening_indexes.py"
       ],
       "implementation_commits": [
-        "Package C implementation commit recorded in its Draft PR"
+        "97964adcd586c05d0c5c6b6c86513d25d1d4dc8c",
+        "Final test-fixture/documentation correction recorded in Draft PR #30"
       ],
       "regression_tests": [
         "backend/tests/test_off_response_security.py",
@@ -373,7 +377,8 @@
         "backend/scripts/nonroot_runtime_test.py"
       ],
       "implementation_commits": [
-        "Package C implementation commit recorded in its Draft PR"
+        "97964adcd586c05d0c5c6b6c86513d25d1d4dc8c",
+        "Final test-fixture/documentation correction recorded in Draft PR #30"
       ],
       "regression_tests": [
         "backend/tests/test_off_response_security.py",
@@ -384,7 +389,9 @@
       ],
       "evidence": [
         "integration-validation.md",
-        "package-c.md"
+        "package-c.md",
+        "../runtime-hardening.md",
+        "backend/scripts/nonroot_runtime_test.py (local constrained run passed)"
       ],
       "remaining_limitations": [
         "Default production image UID remains unchanged; existing Synology bind-mount ownership is unverified.",

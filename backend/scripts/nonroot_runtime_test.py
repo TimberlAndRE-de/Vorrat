@@ -12,7 +12,9 @@ def run(image):
     def offline(volume,code,*extra):return docker('run','--rm','--network','none','-v',volume+':/data',*extra,'--entrypoint','python',image,'-c',code)
     try:
         for volume in volumes:docker('volume','create',volume)
-        offline(source,"import os; from pathlib import Path; assert not list(Path('/data').iterdir()); os.chown('/data',12345,12345); os.chmod('/data',0o700)")
+        # Keep the generated volume nonempty so Docker copy-up cannot reset
+        # its prepared ownership on the next mount; production uses a bind.
+        offline(source,"import os; from pathlib import Path; assert not list(Path('/data').iterdir()); os.chown('/data',12345,12345); os.chmod('/data',0o700); Path('/data/.synthetic-runtime-test').touch(mode=0o600); os.chown('/data/.synthetic-runtime-test',12345,12345)")
         def start(volume,suffix):
             name=prefix+suffix;containers.append(name)
             docker('run','-d','--name',name,*restricted,'-e','AUTH_COOKIE_SECURE=false','-v',volume+':/data',image)

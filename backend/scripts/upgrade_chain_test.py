@@ -38,7 +38,7 @@ for _ in range(60):
 else:raise RuntimeError('candidate startup failed')
 """
             docker('exec',container,'python','-c',ready)
-            print(docker('exec',container,'python','/app/scripts/upgrade_chain_fixture.py','verify').strip())
+            print(docker('exec',container,'python','-m','scripts.upgrade_chain_fixture','verify').strip())
             docker('stop','-t','30',container)
             assert json.loads(docker('inspect',container))[0]['State']['ExitCode']==0
             assert offline(rollback,manifest)==before
