@@ -61,6 +61,7 @@ def create(db, entry, content, mime, caption='', purpose='general', source='uplo
         raise HTTPException(413, 'batch_photo_limit')
     identifier = uuid.uuid4().hex
     written = []
+    commit_started = False
     try:
         for thumbnail, data in [(False, full), (True, thumb)]:
             target = path(identifier, thumbnail)
@@ -70,17 +71,28 @@ def create(db, entry, content, mime, caption='', purpose='general', source='uplo
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
+        if os.name == 'posix':
+            directory = os.open(path(identifier).parent, os.O_RDONLY | os.O_DIRECTORY | getattr(os, 'O_NOFOLLOW', 0))
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         photo = BatchPhoto(id=identifier, stock_id=entry.id, product_name=entry.product.name,
             caption=caption, purpose=purpose, size=len(full), sha256=hashlib.sha256(full).hexdigest(), width=width, height=height)
         db.add(photo)
         record(db, 'photo_added', product=entry.product, batch_id=entry.id,
                after={'photo_id': identifier, 'purpose': purpose, 'source': source})
+        commit_started = True
         db.commit()
         return photo
     except BaseException:
         db.rollback()
-        for target in written:
-            target.unlink(missing_ok=True)
+        # A commit failure can have an uncertain outcome. Preserve its files
+        # for offline DB-aware reconciliation rather than risk deleting a
+        # referenced original after a lost commit acknowledgement.
+        if not commit_started:
+            for target in written:
+                target.unlink(missing_ok=True)
         raise
 
 

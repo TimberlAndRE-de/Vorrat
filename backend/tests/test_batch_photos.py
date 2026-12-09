@@ -243,3 +243,17 @@ def test_stale_batch_intent_cannot_attach_to_a_recycled_numeric_id(client):
     assert client.get(path,headers=headers).status_code == 409
     assert client.post(path,files={'file':('stale.png',PNG_BYTES,'image/png')},headers=headers).status_code == 409
     assert client.get(path,headers={'X-Vorrat-Batch':replacement['batch_uuid']}).json() == []
+
+
+def test_uncertain_commit_keeps_files_for_safe_offline_reconciliation(client, monkeypatch, tmp_path):
+    from sqlalchemy.orm import Session
+    _, entry = stock(client)
+    def fail_commit(db):
+        raise RuntimeError('uncertain photo commit')
+    with monkeypatch.context() as changes:
+        changes.setattr(Session, 'commit', fail_commit)
+        with pytest.raises(RuntimeError, match='uncertain photo'): upload(client, entry)
+    assert client.get(f"/api/stock/{entry['id']}/photos").json() == []
+    # Metadata did not commit in this simulated case, but deletion would be
+    # unsafe if the commit outcome were genuinely unknown.
+    assert len(list((tmp_path/'uploads').glob('batch-*.jpg'))) == 2

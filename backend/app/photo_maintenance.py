@@ -26,7 +26,7 @@ def reconcile(root, quarantine=False):
                 name = 'batch-'+identifier+suffix+'.jpg'
                 expected.add(name)
                 path = uploads / name
-                if path.is_symlink() or not path.is_file():
+                if path.is_symlink() or not path.is_file() or path.stat().st_size > 10 * 1024 * 1024:
                     raise RuntimeError('Missing/unsafe referenced photo')
                 if not suffix and hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                     raise RuntimeError('Referenced photo digest mismatch')

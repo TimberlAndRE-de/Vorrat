@@ -86,8 +86,11 @@ original names, bytes, private paths, EXIF or authentication metadata.
 Uploads/deletion use Issue #6's `BEGIN IMMEDIATE` writer reservation. Upload limits,
 batch existence, stock consumption and ownership changes serialize across workers.
 The original and thumbnail are written/fsynced under fresh names before the
-metadata/activity transaction commits. Handled filesystem or DB failures roll back
-the mutation and remove newly written files. A process/power failure before commit
+metadata/activity transaction commits; the parent directory is fsynced on POSIX.
+Handled pre-commit filesystem/DB failures roll back the mutation and remove newly
+written files. Once a commit starts, an uncertain failure preserves files for
+DB-aware reconciliation instead of risking deletion of a committed original.
+A process/power failure before commit
 may leave unreferenced generated files; it must not delete an existing original.
 Committed metadata is the authority for filesystem reconciliation. A DB commit
 whose acknowledgement is lost remains an uncertain successful upload: the client
