@@ -206,6 +206,7 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.get('/api/products',headers={'Cookie':'vorrat_session='+v['cookie']}).status_code==401
     assert c.get('/api/products',headers={'Authorization':'Bearer '+v['token']}).status_code==401
     r=c.post('/api/auth/login',json={'username':'recovery-admin','password':v['password']}); assert r.status_code==200
+    login_user=r.json()['user']
     assert c.get('/api/products').json()[0]['name']=='Fixture rice'
     assert c.get('/uploads/fixture.png').status_code==200
     assert c.get('/api/settings').json()['currency']=='GBP'
@@ -230,7 +231,7 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     Path('/data/integrity-receipt.json').write_text(json.dumps({'operation':consumed,'restored':restored.json()}))
     activities=c.get('/api/activity').json()['items']
     assert activities and activities[0]['actor_name']=='recovery-admin'
-    assert activities[0]['actor_id']==r.json()['user']['account_id']
+    assert activities[0]['actor_id']==login_user['account_id']
     preferences=c.get('/api/auth/preferences').json()
     assert preferences['language']=='de' and preferences['view']=='grouped'
     assert c.get('/api/auth/notification-preferences').json()['enabled'] is True
