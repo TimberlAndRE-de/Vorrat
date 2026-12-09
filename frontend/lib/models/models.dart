@@ -130,6 +130,7 @@ class ProductPrefill {
 
 class StockItem {
   final int id;
+  final String? batchUuid;
   final int productId;
   final int? locationId;
   final double amount;
@@ -156,6 +157,7 @@ class StockItem {
 
   StockItem({
     required this.id,
+    this.batchUuid,
     required this.productId,
     required this.amount,
     required this.productName,
@@ -174,6 +176,7 @@ class StockItem {
 
   factory StockItem.fromJson(Map<String, dynamic> json) => StockItem(
         id: json['id'],
+        batchUuid: json['batch_uuid'],
         productId: json['product_id'],
         locationId: json['location_id'],
         amount: (json['amount'] as num).toDouble(),

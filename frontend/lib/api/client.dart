@@ -430,7 +430,7 @@ class ApiClient extends ChangeNotifier {
     }
     final private = uri.origin == backend.origin;
     if (private &&
-        (!RegExp(r'^/uploads/[A-Za-z0-9][A-Za-z0-9_.-]*$').hasMatch(uri.path) ||
+        (!RegExp(r'^(?:/uploads/[A-Za-z0-9][A-Za-z0-9_.-]*|/api/batch-photos/[a-f0-9]{32}/(?:image|thumbnail)|/api/legacy-product-images/[A-Za-z0-9-]{1,64}/image)$').hasMatch(uri.path) ||
             uri.query.isNotEmpty ||
             uri.path.contains('..'))) {
       throw ArgumentError('Unexpected private image path');
@@ -834,24 +834,36 @@ class ApiClient extends ChangeNotifier {
   /// to guess a content type via [_imageContentType] (the backend never
   /// trusts the name itself for the saved path). Throws [ApiException] (415)
   /// if the backend rejects the guessed content type as non-image.
-  Future<Product> uploadProductImage(
+  Future<Map<String, dynamic>> uploadBatchPhoto(
     int id, {
     required List<int> bytes,
     required String filename,
+    String caption = '',
+    String purpose = 'general',
+    String? owner,
+    void Function(double)? onProgress,
   }) async {
     final request =
-        http.MultipartRequest('POST', _uri('/api/products/$id/image'))
+        _PhotoUploadRequest('POST', _uri('/api/stock/$id/photos'), onProgress)
+          ..fields.addAll({'caption': caption, 'purpose': purpose})
+          ..headers.addAll({'X-Vorrat-Batch': ?owner})
           ..files.add(
             http.MultipartFile.fromBytes(
               'file',
               bytes,
               filename: filename,
-              contentType: _imageContentType(filename),
+              contentType: bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71
+                  ? http.MediaType('image', 'png') : _imageContentType(filename),
             ),
           );
     final res = await _multipart(request);
-    return Product.fromJson(jsonDecode(res.body));
+    return jsonDecode(res.body) as Map<String, dynamic>;
   }
+
+  Future<List<Map<String, dynamic>>> batchPhotos(int id, {String? owner}) async => (jsonDecode((await _request(() => _transport.get(_uri('/api/stock/$id/photos'), headers: {'X-Vorrat-Batch': ?owner}).timeout(_timeout))).body) as List).cast<Map<String, dynamic>>();
+  Future<void> deleteBatchPhoto(int id, String photo, {String? owner}) async { await _request(() => _transport.delete(_uri('/api/stock/$id/photos/$photo'), headers: {'X-Vorrat-Batch': ?owner}).timeout(_timeout)); }
+  Future<List<Map<String, dynamic>>> legacyPhotos(int product) async => (jsonDecode((await _get('/api/legacy-product-images', {'product_id': '$product'})).body) as List).cast<Map<String, dynamic>>();
+  Future<void> assignLegacyPhoto(int id, String legacy, {String? owner}) async { await _request(() => _transport.post(_uri('/api/stock/$id/photos/from-legacy'), headers: {'content-type': 'application/json', 'X-Vorrat-Batch': ?owner}, body: jsonEncode({'legacy_id': legacy})).timeout(_timeout)); }
 
   /// Resolves a possibly-relative `image_url` (a locally uploaded photo,
   /// e.g. "/uploads/3-ab12cd34.jpg") the same way [exportStockCsvUrl] et al.
@@ -895,6 +907,7 @@ class ApiClient extends ChangeNotifier {
   Future<void> addStock(Map<String, dynamic> payload) async {
     await _post('/api/stock', payload);
   }
+  Future<Map<String, dynamic>> addStockWithId(Map<String, dynamic> payload) async => jsonDecode((await _post('/api/stock', payload)).body) as Map<String, dynamic>;
 
   /// Partial update of one batch. The alternative -- delete and re-add --
   /// writes a `spoiled` consumption-log row, so correcting a typo showed up
@@ -1124,5 +1137,20 @@ class ApiClient extends ChangeNotifier {
       source: source,
       prefill: ProductPrefill.fromJson(body['product']),
     );
+  }
+}
+
+class _PhotoUploadRequest extends http.MultipartRequest {
+  final void Function(double)? progress;
+  _PhotoUploadRequest(super.method, super.url, this.progress);
+  @override
+  http.ByteStream finalize() {
+    final data = super.finalize();
+    var sent = 0;
+    return http.ByteStream(data.map((chunk) {
+      sent += chunk.length;
+      progress?.call(sent / contentLength);
+      return chunk;
+    }));
   }
 }

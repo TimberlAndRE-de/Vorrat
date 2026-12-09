@@ -679,5 +679,25 @@
   "inDaysChipLabel": "+{days}d",
   "@inDaysChipLabel": {
     "placeholders": { "days": { "type": "int" } }
-  }
+  },
+  "batchPhotos": "Batch photos",
+  "batchPhotosHint": "Optional photos belong only to this batch. Up to 12 photos, 10 MiB each and 60 MiB per batch.",
+  "photoFile": "Choose file",
+  "photoCaption": "Caption (optional)",
+  "photoGeneral": "Batch evidence",
+  "photoExpiry": "Expiry-date label",
+  "photoScan": "Original scan frame",
+  "photoAttach": "Attach to this batch",
+  "photosEmpty": "No photos for this batch.",
+  "photoFailure": "Photo operation failed. Refresh and check the collection before retrying an uncertain upload. Camera access may require permission.",
+  "photoDeleteConfirm": "Remove this batch photo?",
+  "photoZoom": "Open photo and zoom",
+  "legacyPhotos": "Preserved legacy photos",
+  "legacyPhotosHint": "Original ownership is unknown. Explicitly copy a selected image to this batch; the preserved original remains unchanged.",
+  "photoAssign": "Copy to batch",
+  "retainScanPhoto": "Offer original barcode scan photo",
+  "retainScanPhotoHint": "Off by default. Where supported, the actual camera frame is offered after creating a batch. You decide whether to attach it. No photo is stored for cancelled scans.",
+  "scanPhotoNotQueued": "Barcode queued only. The scan photo was discarded; capture a new photo when adding the batch online.",
+  "activityPhotoAdded": "Added batch photo",
+  "activityPhotoRemoved": "Removed batch photo"
 }

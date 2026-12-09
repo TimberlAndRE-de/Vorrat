@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:vorrat/widgets/add_batch_sheet.dart';
+import 'dart:typed_data';
 import 'package:vorrat/api/client.dart';
 import 'package:vorrat/l10n/app_localizations.dart';
 import 'package:vorrat/models/models.dart';
@@ -100,6 +103,26 @@ Future<void> _enterBarcode(WidgetTester tester, String code) async {
 }
 
 void main() {
+  for (final retain in [false, true]) {
+    testWidgets('actual scanner frame is offered only after opt-in ($retain) and cancelled stock stores nothing', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsProvider();
+      await settings.setRetainScanPhotos(retain);
+      final api = FakeApiClient(settings);
+      await tester.pumpWidget(_wrap(api));
+      await tester.pump();
+      final scanner = tester.widget<MobileScanner>(find.byType(MobileScanner));
+      expect(scanner.controller!.returnImage, retain);
+      final frame = Uint8List.fromList([1, 2, 3]);
+      scanner.onDetect!(BarcodeCapture(barcodes: [Barcode(rawValue: '1234567890123', format: BarcodeFormat.ean13)], image: frame));
+      for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 50)); }
+      final sheet = tester.widget<AddBatchSheet>(find.byType(AddBatchSheet));
+      expect(sheet.scanFrame, retain ? frame : null);
+      Navigator.of(tester.element(find.byType(AddBatchSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(api.addStockCalls, isEmpty);
+    });
+  }
   // ScanHistory/ScanQueue persist via SharedPreferences -- without a mocked
   // channel, getInstance() never resolves in the test environment and every
   // scan silently stalls before reaching the mode dispatch.

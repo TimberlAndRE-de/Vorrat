@@ -54,7 +54,7 @@ print(json.dumps({str(p.relative_to('/data')): hashlib.sha256(p.read_bytes()).he
         docker("run", "-d", "--name", container, "--network", "none", "-e", "AUTH_COOKIE_SECURE=false",
                "-v", source + ":/data", image)
         setup = """
-import httpx,json,sys,time
+import httpx,json,sys,time,hashlib
 from pathlib import Path
 password=json.load(sys.stdin)['password']
 with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
@@ -75,10 +75,18 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.get('/api/stock/export.csv').status_code==200
     assert c.post('/api/shopping-list',json={'name':'Recovery activity fixture','amount':2}).status_code==201
     assert c.patch('/api/auth/preferences',json={'language':'de','view':'grouped'}).status_code==200
+    first=c.get('/api/stock').json()[0]
+    second=c.post('/api/stock',json={'product_id':first['product_id'],'amount':1}).json()
+    photo_cases=[]
+    for batch in (first,second):
+        r=c.post('/api/stock/'+str(batch['id'])+'/photos',files={'file':('fixture.png',Path('/data/uploads/fixture.png').read_bytes(),'image/png')},data={'purpose':'expiry','caption':'Synthetic recovery label'})
+        assert r.status_code==201
+        photo=r.json()
+        photo_cases.append({'stock_id':batch['id'],'photo':photo,'digest':hashlib.sha256(c.get(photo['url']).content).hexdigest(),'thumbnail_digest':hashlib.sha256(c.get(photo['thumbnail_url']).content).hexdigest()})
     activities=c.get('/api/activity').json()['items']
     assert activities and activities[0]['actor_name']=='recovery-admin'
     Path('/data/operator-state.txt').write_text('Synthetic additional persistent state')
-    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token}))
+    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token,'photo_cases':photo_cases}))
 """
         credentials = json.loads(docker("exec", "-i", container, "python", "-c", setup,
                                        stdin=json.dumps({"password": password}).encode()))
@@ -111,7 +119,7 @@ path.write_text(json.dumps(current,sort_keys=True))
         # remote upload. Resume new writes while the captured tree stays fixed.
         docker('start', container)
         resumed = """
-import httpx,json,sys,time
+import httpx,json,sys,time,hashlib
 password=json.load(sys.stdin)['password']
 with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
     for _ in range(60):
@@ -161,7 +169,7 @@ with sqlite3.connect('/data/auth.db') as d:
         docker("run", "-d", "--name", restored, "--network", "none", "-e", "AUTH_COOKIE_SECURE=false",
                "-v", recovered + ":/data", image)
         verify = """
-import httpx,json,sys,time
+import httpx,json,sys,time,hashlib
 v=json.load(sys.stdin)
 with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
     for _ in range(60):
@@ -184,6 +192,12 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert activities[0]['actor_id']==r.json()['user']['account_id']
     preferences=c.get('/api/auth/preferences').json()
     assert preferences['language']=='de' and preferences['view']=='grouped'
+    for case in v['photo_cases']:
+        photos=c.get('/api/stock/'+str(case['stock_id'])+'/photos').json()
+        assert len(photos)==1 and photos[0]['id']==case['photo']['id']
+        assert photos[0]['purpose']=='expiry' and photos[0]['caption']=='Synthetic recovery label'
+        assert hashlib.sha256(c.get(photos[0]['url']).content).hexdigest()==case['digest']
+        assert hashlib.sha256(c.get(photos[0]['thumbnail_url']).content).hexdigest()==case['thumbnail_digest']
     assert c.get('/api/backup').status_code==403
     c.cookies.clear()
     assert c.post('/api/auth/login',json={'username':'recovery-member','password':v['password']}).status_code==200

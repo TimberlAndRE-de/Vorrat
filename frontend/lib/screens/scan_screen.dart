@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -74,6 +75,14 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _handling = false;
   String? _lastRejected;
   ScanMode _mode = ScanMode.add;
+  late final MobileScannerController _scanner;
+  @override
+  void initState() {
+    super.initState();
+    _scanner = MobileScannerController(returnImage: context.read<ApiClient>().settings.retainScanPhotos);
+  }
+  @override
+  void dispose() { _scanner.dispose(); super.dispose(); }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_handling) return;
@@ -94,7 +103,7 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
     _lastRejected = null;
-    await _lookUp(code);
+    await _lookUp(code, frame: _mode == ScanMode.add && context.read<ApiClient>().settings.retainScanPhotos ? capture.image : null);
   }
 
   Future<void> _enterManually() async {
@@ -135,7 +144,7 @@ class _ScanScreenState extends State<ScanScreen> {
     if (code != null) await _lookUp(code);
   }
 
-  Future<void> _lookUp(String code) async {
+  Future<void> _lookUp(String code, {Uint8List? frame}) async {
     if (_handling) return;
     setState(() => _handling = true);
     final api = context.read<ApiClient>();
@@ -157,7 +166,7 @@ class _ScanScreenState extends State<ScanScreen> {
           // out for someone unloading a full grocery haul. Unknown barcodes
           // still need the full ProductDetailScreen form below, since there's
           // a whole product to create first.
-          final added = await AddBatchSheet.show(context, existing);
+          final added = await AddBatchSheet.show(context, existing, scanFrame: frame);
           if (!mounted) return;
           if (added == true) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -166,7 +175,7 @@ class _ScanScreenState extends State<ScanScreen> {
           }
         } else {
           await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: code, prefill: result.prefill)),
+            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: code, prefill: result.prefill, scanFrame: frame)),
           );
         }
       } else {
@@ -178,6 +187,7 @@ class _ScanScreenState extends State<ScanScreen> {
       // this on IO platforms too, see ClientException docs) -- worth queuing
       // for later rather than just failing, unlike a real API error below.
       await queue.add(code);
+      if (frame != null && mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.scanPhotoNotQueued))); }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(AppLocalizations.of(context)!.savedForLater(queue.length))),
@@ -192,6 +202,7 @@ class _ScanScreenState extends State<ScanScreen> {
         // rather than the raw-exception message below or being treated as
         // a genuine "not found".
         await queue.add(code);
+        if (frame != null && mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.scanPhotoNotQueued))); }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -355,10 +366,12 @@ class _ScanScreenState extends State<ScanScreen> {
               },
             ),
           ),
+          if (context.watch<ApiClient>().settings.retainScanPhotos) Padding(padding: const EdgeInsets.all(8), child: Text(l10n.retainScanPhotoHint)),
           Expanded(
             child: Stack(
               children: [
                 MobileScanner(
+                  controller: _scanner,
                   onDetect: _onDetect,
                   errorBuilder: (context, error) =>
                       Center(child: Text(_cameraErrorMessage(l10n, error))),

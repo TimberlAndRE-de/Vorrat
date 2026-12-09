@@ -16,6 +16,10 @@ def _product(client, name, **kwargs):
     return client.post("/api/products", json={"name": name, **kwargs}).json()
 
 
+def _batch(client, product):
+    return client.post('/api/stock', json={'product_id': product['id'], 'amount': 1}).json()
+
+
 def test_add_alternate_barcode_resolves_via_lookup(client):
     product = _product(client, "Milk", barcode="111")
 
@@ -77,37 +81,42 @@ def test_primary_barcode_cannot_collide_with_an_existing_alternate(client):
 
 def test_upload_image_sets_image_url_under_uploads(client):
     product = _product(client, "Milk")
+    entry = _batch(client, product)
 
     response = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", PNG_BYTES, "image/png")},
     )
-    assert response.status_code == 200
-    assert response.json()["image_url"].startswith("/uploads/")
+    assert response.status_code == 201
+    assert response.json()['url'].startswith('/api/batch-photos/')
+    assert client.get(f"/api/products/{product['id']}").json()['image_url'] is None
 
 
-def test_reupload_replaces_the_url_and_removes_the_old_file(client, tmp_path):
+def test_reupload_creates_independent_batch_photos_without_overwriting(client, tmp_path):
     product = _product(client, "Milk")
+    entry = _batch(client, product)
     first = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", PNG_BYTES, "image/png")},
-    ).json()["image_url"]
+    ).json()
 
     second = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", PNG_BYTES, "image/png")},
-    ).json()["image_url"]
+    ).json()
 
-    assert second != first
+    assert second['id'] != first['id']
     uploads = tmp_path / "uploads"
-    assert not (uploads / first.removeprefix("/uploads/")).exists()
-    assert (uploads / second.removeprefix("/uploads/")).exists()
+    assert (uploads / ('batch-'+first['id']+'.jpg')).exists()
+    assert (uploads / ('batch-'+second['id']+'.jpg')).exists()
+    assert client.get(first['url']).status_code == client.get(second['url']).status_code == 200
 
 
 def test_upload_rejects_a_non_image_content_type(client):
     product = _product(client, "Milk")
+    entry = _batch(client, product)
     response = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("notes.txt", b"not an image", "text/plain")},
     )
     assert response.status_code == 415
@@ -115,8 +124,9 @@ def test_upload_rejects_a_non_image_content_type(client):
 
 def test_upload_rejects_an_empty_file(client):
     product = _product(client, "Milk")
+    entry = _batch(client, product)
     response = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", b"", "image/png")},
     )
     assert response.status_code == 422
@@ -126,27 +136,31 @@ def test_upload_rejects_an_oversized_image(client):
     from app.routers.products import _MAX_IMAGE_BYTES
 
     product = _product(client, "Milk")
+    entry = _batch(client, product)
     response = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", b"x" * (_MAX_IMAGE_BYTES + 1), "image/png")},
     )
     assert response.status_code == 413
 
 
-def test_upload_to_unknown_product_is_404(client):
+def test_upload_to_unknown_batch_is_404(client):
     response = client.post(
-        "/api/products/999999/image", files={"file": ("photo.png", PNG_BYTES, "image/png")}
+        "/api/stock/999999/photos", files={"file": ("photo.png", PNG_BYTES, "image/png")}
     )
     assert response.status_code == 404
 
 
-def test_deleting_a_product_removes_its_uploaded_photo(client, tmp_path):
+def test_deleting_a_product_preserves_archived_batch_photos(client, tmp_path):
     product = _product(client, "Milk")
-    image_url = client.post(
-        f"/api/products/{product['id']}/image",
+    entry = _batch(client, product)
+    photo = client.post(
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", PNG_BYTES, "image/png")},
-    ).json()["image_url"]
+    ).json()
 
-    client.delete(f"/api/products/{product['id']}")
+    assert client.post(f"/api/stock/{entry['id']}/consume", json={'amount': 1}).status_code == 200
+    assert client.delete(f"/api/products/{product['id']}").status_code == 204
 
-    assert not (tmp_path / "uploads" / image_url.removeprefix("/uploads/")).exists()
+    assert (tmp_path / 'uploads' / ('batch-'+photo['id']+'.jpg')).exists()
+    assert client.get(photo['url']).status_code == 200

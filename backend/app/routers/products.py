@@ -24,6 +24,7 @@ from app.models import (
     ProductBarcode,
     ShoppingListItem,
     StockEntry,
+    BatchPhoto,
 )
 from app.off_client import OffLookupError, lookup_off
 from app.schemas import ProductBarcodeCreate, ProductCreate, ProductMerge, ProductRead, ProductUpdate
@@ -256,8 +257,21 @@ def _delete_local_upload(url: str | None) -> None:
         path.unlink(missing_ok=True)
 
 
+def _validate_master_image(value):
+    if value is None:
+        return
+    try:
+        parsed = urlparse(value)
+        valid = parsed.scheme == 'https' and parsed.hostname == 'images.openfoodfacts.org' and parsed.port in (None, 443) and not parsed.username and not parsed.password and not parsed.fragment
+    except ValueError:
+        valid = False
+    if not valid:
+        raise HTTPException(422, 'product_images_off_only')
+
+
 @router.post("", response_model=ProductRead, status_code=201)
 def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
+    _validate_master_image(payload.image_url)
     _validate_product_references(db, payload.category_id, payload.default_location_id)
     if payload.barcode is not None and _barcode_in_use(db, payload.barcode):
         raise HTTPException(409, "A product with this barcode already exists")
@@ -282,6 +296,8 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     if not product:
         raise HTTPException(404, "Product not found")
     updates = payload.model_dump(exclude_unset=True)
+    if "image_url" in updates and updates["image_url"] != product.image_url:
+        _validate_master_image(updates["image_url"])
     before = product_values(product)
     _validate_product_references(db, updates.get("category_id"), updates.get("default_location_id"))
     if "barcode" in updates and updates["barcode"] is not None and _barcode_in_use(
@@ -311,54 +327,7 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     # (silently orphaning a file on disk every time an image_url was pasted
     # or refreshed over an existing local upload).
     if "image_url" in updates and old_image_url != product.image_url:
-        _delete_local_upload(old_image_url)
-    return product
-
-
-@router.post("/{product_id}/image", response_model=ProductRead)
-async def upload_product_image(
-    product_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)
-):
-    """Lets a product get a photo without a barcode match on Open Food Facts
-    (#210) -- previously image_url was only ever set by pasting a URL or by
-    the OFF lookup in barcode.py. Saves under a filename derived from the
-    product id and a random suffix (never the client-supplied filename, which
-    is untrusted input) so re-uploads can't collide and don't overwrite a
-    still-referenced old file before the DB row is updated."""
-    product = db.get(Product, product_id)
-    if not product:
-        raise HTTPException(404, "Product not found")
-    ext = _ALLOWED_IMAGE_TYPES.get(file.content_type)
-    if ext is None:
-        raise HTTPException(415, "Unsupported image type")
-    chunks = bytearray()
-    while chunk := await file.read(65536):
-        chunks.extend(chunk)
-        if len(chunks) > _MAX_IMAGE_BYTES:
-            raise HTTPException(413, "Image too large")
-    contents = bytes(chunks)
-    await run_in_threadpool(validate_image, contents, file.content_type)
-    filename = f"{product_id}-{uuid.uuid4().hex[:12]}{ext}"
-    (UPLOADS_DIR / filename).write_bytes(contents)
-    # A previous upload for this product, if any, is now unreferenced --
-    # clean it up so repeated re-uploads don't silently accumulate orphaned
-    # files on disk. Only ever removes files inside UPLOADS_DIR (never a
-    # pasted external image_url), and only after the new file is safely
-    # written.
-    old_url = product.image_url
-    # Store a URL path; the client resolves it against the configured server.
-    product.image_url = f"/uploads/{filename}"
-    try:
-        activity_record(db, 'product_updated', product=product,
-                        before={'has_image': bool(old_url)},
-                        after={'has_image': True, 'image_changed': True})
-        db.commit()
-    except BaseException:
-        db.rollback()
-        (UPLOADS_DIR / filename).unlink(missing_ok=True)
-        raise
-    _delete_local_upload(old_url)
-    db.refresh(product)
+        pass  # Offline reconciliation preserves legacy references.
     return product
 
 
@@ -483,7 +452,7 @@ def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(
     db.delete(duplicate)
     db.commit()
     # Only after the transaction succeeded -- same ordering as delete_product.
-    _delete_local_upload(image_url)
+    # Legacy originals remain available to protected recovery.
     db.refresh(keeper)
     return keeper
 
@@ -522,6 +491,8 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     # (db.py) a leftover row would otherwise turn this into a raw
     # IntegrityError. Deliberately bulk-delete them instead: waste history
     # for a product that no longer exists isn't meaningful to keep around.
+    logs = db.query(ConsumptionLog.id).filter(ConsumptionLog.product_id == product_id)
+    db.query(BatchPhoto).filter(BatchPhoto.consumption_log_id.in_(logs)).update({BatchPhoto.consumption_log_id: None}, synchronize_session=False)
     db.query(ConsumptionLog).filter(ConsumptionLog.product_id == product_id).delete()
     activity_record(db, 'product_deleted', product=product, before={'name': product.name})
     image_url = product.image_url
@@ -529,4 +500,4 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     db.commit()
     # Same cleanup as upload_product_image's re-upload path -- an uploaded
     # (not pasted-URL) photo has no other referrer once its product is gone.
-    _delete_local_upload(image_url)
+    # Legacy originals remain available to protected recovery.

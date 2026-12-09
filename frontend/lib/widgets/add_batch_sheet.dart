@@ -1,4 +1,6 @@
 import 'private_image.dart';
+import 'dart:typed_data';
+import '../screens/batch_photos_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -27,8 +29,9 @@ class AddBatchSheet extends StatefulWidget {
   /// Prefills the amount when the caller already knows it -- e.g. ticking a
   /// shopping-list item off carries the amount that was on the list (#323).
   final double? initialAmount;
+  final Uint8List? scanFrame;
 
-  const AddBatchSheet({super.key, required this.product, this.entry, this.initialAmount});
+  const AddBatchSheet({super.key, required this.product, this.entry, this.initialAmount, this.scanFrame});
 
   /// Returns true once a batch was actually added/saved, or null if the sheet
   /// was cancelled/dismissed without saving.
@@ -37,13 +40,14 @@ class AddBatchSheet extends StatefulWidget {
     Product product, {
     StockItem? entry,
     double? initialAmount,
+    Uint8List? scanFrame,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: AddBatchSheet(product: product, entry: entry, initialAmount: initialAmount),
+        child: AddBatchSheet(product: product, entry: entry, initialAmount: initialAmount, scanFrame: scanFrame),
       ),
     );
   }
@@ -145,7 +149,12 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
         'price': price,
       };
       if (entry == null) {
-        await api.addStock({'product_id': widget.product.id, ...payload});
+        final values = {'product_id': widget.product.id, ...payload};
+        final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
+        if (widget.scanFrame == null) await api.addStock(values);
+        if (mounted && widget.scanFrame != null) {
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, scanFrame: widget.scanFrame)));
+        }
       } else {
         await api.updateStock(entry.id, payload);
       }

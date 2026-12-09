@@ -1,4 +1,6 @@
 import '../widgets/private_image.dart';
+import 'dart:typed_data';
+import 'batch_photos_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -16,8 +18,9 @@ class ProductDetailScreen extends StatefulWidget {
   final String? barcode;
   final Product? existingProduct;
   final ProductPrefill? prefill;
+  final Uint8List? scanFrame;
 
-  const ProductDetailScreen({super.key, this.barcode, this.existingProduct, this.prefill});
+  const ProductDetailScreen({super.key, this.barcode, this.existingProduct, this.prefill, this.scanFrame});
 
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
@@ -211,12 +214,17 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           productId = created.id;
         }
       }
-      await api.addStock({
+      final values = {
         'product_id': productId,
         'location_id': _selectedLocationId,
         'amount': amount,
         'best_before_date': _doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
-      });
+      };
+      final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
+      if (widget.scanFrame == null) await api.addStock(values);
+      if (mounted && widget.scanFrame != null) {
+        await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: productId, batchUuid: batch['batch_uuid'] as String, scanFrame: widget.scanFrame)));
+      }
       if (!mounted) return;
       await context.read<StockProvider>().refresh();
       if (!mounted) return;

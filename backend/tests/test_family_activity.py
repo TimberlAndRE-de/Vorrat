@@ -257,7 +257,9 @@ def test_real_inventory_migration_preserves_legacy_consumption_without_fabricate
     command.upgrade(config, 'head')
     command.upgrade(config, 'head')
     with sqlite3.connect(path) as db:
-        assert db.execute('SELECT * FROM stock_entries').fetchall() == original_stock
+        rows = db.execute('SELECT * FROM stock_entries').fetchall()
+        assert [row[:-1] for row in rows] == original_stock
+        assert all(len(row[-1]) == 36 for row in rows)
         assert [row[:-1] for row in db.execute('SELECT * FROM consumption_log')] == original_consumption
         row = db.execute('SELECT actor_id,actor_name,product_name,quantity,unit,source,"after" FROM household_activity').fetchone()
         assert row[:6] == (None, None, 'Original product', 0.5, 'kg', 'legacy')
@@ -329,9 +331,12 @@ def test_image_and_barcode_mutations_have_private_atomic_activity(client, db_eng
     from test_product_barcodes_and_image import PNG_BYTES
     product, _ = seed(client)
     path = f"/api/products/{product['id']}"
-    assert client.post(path+'/image', files={'file': ('private-name.png', PNG_BYTES, 'image/png')}).status_code == 200
-    snapshot = activities(client, kind='product_updated')['items'][0]
-    assert snapshot['after'] == {'has_image': True, 'image_changed': True}
+    assert client.post(path+'/image', files={'file': ('private-name.png', PNG_BYTES, 'image/png')}).status_code == 403
+    entry = client.get('/api/stock').json()[0]
+    photo_path = f"/api/stock/{entry['id']}/photos"
+    assert client.post(photo_path, files={'file': ('private-name.png', PNG_BYTES, 'image/png')}).status_code == 201
+    snapshot = activities(client, kind='photo_added')['items'][0]
+    assert snapshot['after']['purpose'] == 'general'
     assert '/uploads/' not in json.dumps(snapshot) and 'private-name' not in json.dumps(snapshot)
     assert client.post(path+'/barcodes', json={'code': '333'}).status_code == 201
     assert activities(client, kind='product_updated')['items'][0]['after'] == {'alternate_barcode': '333'}
@@ -347,7 +352,7 @@ def test_image_and_barcode_mutations_have_private_atomic_activity(client, db_eng
         with pytest.raises(RuntimeError, match='synthetic media'):
             client.post(path+'/barcodes', json={'code': '444'})
         with pytest.raises(RuntimeError, match='synthetic media'):
-            client.post(path+'/image', files={'file': ('retry.png', PNG_BYTES, 'image/png')})
+            client.post(photo_path, files={'file': ('retry.png', PNG_BYTES, 'image/png')})
     finally:
         event.remove(db_engine, 'before_cursor_execute', event_listener)
     assert client.get(path).json()['extra_barcodes'] == []

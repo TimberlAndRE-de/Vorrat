@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import 'consumption_history_screen.dart';
 
 const activityKinds = [
+  'photo_added', 'photo_removed',
   'stock_added',
   'stock_consumed',
   'stock_discarded',
@@ -28,6 +29,8 @@ const activityKinds = [
 ];
 
 String activityLabel(AppLocalizations l10n, String kind) => switch (kind) {
+  'photo_added' => l10n.activityPhotoAdded,
+  'photo_removed' => l10n.activityPhotoRemoved,
   'stock_added' => l10n.activityStockAdded,
   'stock_consumed' => l10n.activityStockConsumed,
   'stock_discarded' => l10n.activityStockDiscarded,
