@@ -102,7 +102,13 @@ from pathlib import Path
 path=Path('/data/fixture.json')
 original=json.loads(path.read_text())
 current=json.loads(json.dumps(snapshot(Path('/data'))))
-assert original['uploads']==current['uploads']
+assert all(current['uploads'].get(name)==digest for name,digest in original['uploads'].items())
+original_ids={row[0] for row in original['tables']['batch_photos']}
+new_photos=[row for row in current['tables']['batch_photos'] if row[0] not in original_ids]
+new_files={'uploads/batch-'+row[0]+suffix+'.jpg' for row in new_photos for suffix in ('','-thumb')}
+assert set(current['uploads'])==set(original['uploads'])|new_files
+for row in new_photos:
+    assert current['uploads']['uploads/batch-'+row[0]+'.jpg']==row[7]
 for table,rows in original['tables'].items():
     assert all(row in current['tables'][table] for row in rows), table
 assert len(current['tables']['household_activity'])>len(original['tables']['household_activity'])
