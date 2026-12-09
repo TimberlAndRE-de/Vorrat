@@ -257,3 +257,17 @@ def test_uncertain_commit_keeps_files_for_safe_offline_reconciliation(client, mo
     # Metadata did not commit in this simulated case, but deletion would be
     # unsafe if the commit outcome were genuinely unknown.
     assert len(list((tmp_path/'uploads').glob('batch-*.jpg'))) == 2
+
+
+def test_collection_read_pins_batch_uuid_even_if_id_reused_between_queries(client, monkeypatch):
+    from types import SimpleNamespace
+    from app.routers import batch_photos as routes
+    product, entry = stock(client)
+    assert client.delete(f"/api/stock/{entry['id']}").status_code == 204
+    _, replacement = stock(client, product)
+    assert replacement['id'] == entry['id']
+    assert upload(client, replacement).status_code == 201
+    # Deterministically model a reader that validated the old batch immediately
+    # before a writer committed its deletion/replacement and new photo.
+    monkeypatch.setattr(routes, 'entry_or_404', lambda *_: SimpleNamespace(batch_uuid=entry['batch_uuid']))
+    assert client.get(f"/api/stock/{entry['id']}/photos").json() == []

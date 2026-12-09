@@ -34,8 +34,12 @@ def public(photo):
 
 @router.get('/api/stock/{stock_id}/photos')
 def listing(stock_id: int, request: Request, db=Depends(inventory_session)):
-    entry_or_404(db, stock_id, request)
-    return [public(p) for p in db.scalars(select(BatchPhoto).where(BatchPhoto.stock_id == stock_id).order_by(BatchPhoto.created_at, BatchPhoto.id))]
+    entry = entry_or_404(db, stock_id, request)
+    # Bind the actual read as well as the precondition check. A GET does not
+    # reserve the writer: numeric IDs can be recycled between its two queries.
+    query = select(BatchPhoto).join(StockEntry, StockEntry.id == BatchPhoto.stock_id).where(
+        BatchPhoto.stock_id == stock_id, StockEntry.batch_uuid == entry.batch_uuid)
+    return [public(p) for p in db.scalars(query.order_by(BatchPhoto.created_at, BatchPhoto.id))]
 
 
 @router.post('/api/stock/{stock_id}/photos', status_code=201)
