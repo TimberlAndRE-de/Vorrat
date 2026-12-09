@@ -554,15 +554,22 @@ class ApiClient extends ChangeNotifier {
     bool reset = false,
   }) {
     final identity = identityVersion;
+    final owner = currentUser?['account_id'] ?? currentUser?['id'];
+    final destination = _uri('/api/auth/preferences');
     final operation = _preferenceWrites.then((_) async {
-      if (_disposed || identity != identityVersion) {
+      if (_disposed || _identityBusy || identity != identityVersion ||
+          owner == null || owner != (currentUser?['account_id'] ?? currentUser?['id'])) {
         throw StaleSessionResponse();
       }
       final generation = ++_preferenceGeneration;
       try {
-        final response = reset
-            ? await _delete('/api/auth/preferences')
-            : await _patch('/api/auth/preferences', changes);
+        // Bind intent independently of whichever browser cookie is current at
+        // dispatch. The server compares this with the validated account; it is
+        // an assertion, never an identity selector or authentication credential.
+        final headers = {'X-Vorrat-Account': '$owner', 'content-type': 'application/json'};
+        final response = await _request(() => (reset
+            ? _transport.delete(destination, headers: headers)
+            : _transport.patch(destination, headers: headers, body: jsonEncode(changes))).timeout(_timeout));
         if (_disposed ||
             identity != identityVersion ||
             generation != _preferenceGeneration) {

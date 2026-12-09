@@ -293,8 +293,12 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
         setattr(product, key, value)
     if "image_url" in updates and _is_external_url(product.image_url):
         product.image_url = _cache_remote_image(product.image_url, product_id)
-    if before != product_values(product):
-        activity_record(db, 'product_updated', product=product, before=before, after=product_values(product))
+    after = product_values(product)
+    if old_image_url != product.image_url:
+        before['has_image'] = bool(old_image_url)
+        after.update(has_image=bool(product.image_url), image_changed=True)
+    if before != after:
+        activity_record(db, 'product_updated', product=product, before=before, after=after)
     try:
         db.commit()
     except IntegrityError:
@@ -344,7 +348,15 @@ async def upload_product_image(
     old_url = product.image_url
     # Store a URL path; the client resolves it against the configured server.
     product.image_url = f"/uploads/{filename}"
-    db.commit()
+    try:
+        activity_record(db, 'product_updated', product=product,
+                        before={'has_image': bool(old_url)},
+                        after={'has_image': True, 'image_changed': True})
+        db.commit()
+    except BaseException:
+        db.rollback()
+        (UPLOADS_DIR / filename).unlink(missing_ok=True)
+        raise
     _delete_local_upload(old_url)
     db.refresh(product)
     return product
@@ -367,6 +379,8 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
         raise HTTPException(409, "A product with this barcode already exists")
     db.add(ProductBarcode(product_id=product_id, code=payload.code))
     try:
+        activity_record(db, 'product_updated', product=product,
+                        before={'alternate_barcode': None}, after={'alternate_barcode': payload.code})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -389,6 +403,8 @@ def remove_product_barcode(product_id: int, code: str, db: Session = Depends(get
     if not barcode_row:
         raise HTTPException(404, "Barcode not found for this product")
     db.delete(barcode_row)
+    activity_record(db, 'product_updated', product=product,
+                    before={'alternate_barcode': code}, after={'alternate_barcode': None})
     db.commit()
     db.refresh(product)
     return product

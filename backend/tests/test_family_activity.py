@@ -309,3 +309,46 @@ def test_migration_failure_does_not_leave_half_applied_ddl(tmp_path):
         assert db.execute("SELECT name FROM sqlite_master WHERE name='household_activity'").fetchone() is None
         assert 'activity_id' not in [row[1] for row in db.execute('PRAGMA table_info(consumption_log)')]
         assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0] == 'a52a8abe125b'
+
+
+def test_preference_account_assertion_rejects_replayed_intent(client):
+    original = client.get('/api/auth/session').json()['user']
+    person = member(client)
+    assert client.patch('/api/auth/preferences', json={'language': 'de'},
+                        headers={'X-Vorrat-Account': original['account_id']}).status_code == 200
+    login(client, person['username'])
+    for method in ('PATCH', 'DELETE'):
+        assert client.request(method, '/api/auth/preferences', json={'language': 'en'},
+                              headers={'X-Vorrat-Account': original['account_id']}).status_code == 409
+    assert client.get('/api/auth/preferences').json()['language'] == 'system'
+    login(client)
+    assert client.get('/api/auth/preferences').json()['language'] == 'de'
+
+
+def test_image_and_barcode_mutations_have_private_atomic_activity(client, db_engine):
+    from test_product_barcodes_and_image import PNG_BYTES
+    product, _ = seed(client)
+    path = f"/api/products/{product['id']}"
+    assert client.post(path+'/image', files={'file': ('private-name.png', PNG_BYTES, 'image/png')}).status_code == 200
+    snapshot = activities(client, kind='product_updated')['items'][0]
+    assert snapshot['after'] == {'has_image': True, 'image_changed': True}
+    assert '/uploads/' not in json.dumps(snapshot) and 'private-name' not in json.dumps(snapshot)
+    assert client.post(path+'/barcodes', json={'code': '333'}).status_code == 201
+    assert activities(client, kind='product_updated')['items'][0]['after'] == {'alternate_barcode': '333'}
+    assert client.delete(path+'/barcodes/333').status_code == 200
+    assert activities(client, kind='product_updated')['items'][0]['before'] == {'alternate_barcode': '333'}
+    original = activities(client)['items']
+    def reject(connection, cursor, statement, params, context, many):
+        if statement.startswith('INSERT INTO household_activity'):
+            raise RuntimeError('synthetic media audit failure')
+    event_listener = reject
+    event.listen(db_engine, 'before_cursor_execute', event_listener)
+    try:
+        with pytest.raises(RuntimeError, match='synthetic media'):
+            client.post(path+'/barcodes', json={'code': '444'})
+        with pytest.raises(RuntimeError, match='synthetic media'):
+            client.post(path+'/image', files={'file': ('retry.png', PNG_BYTES, 'image/png')})
+    finally:
+        event.remove(db_engine, 'before_cursor_execute', event_listener)
+    assert client.get(path).json()['extra_barcodes'] == []
+    assert activities(client)['items'] == original

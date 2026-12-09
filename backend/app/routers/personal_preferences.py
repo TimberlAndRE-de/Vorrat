@@ -1,7 +1,7 @@
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from app import auth
@@ -23,6 +23,14 @@ def read_values(db, account_id):
     return Preferences.model_validate(json.loads(row.values) if row else {})
 
 
+def write_actor(db, request):
+    actor = _actor(db, request)
+    expected = request.headers.get('X-Vorrat-Account')
+    if expected is not None and expected != actor.account_id:
+        raise HTTPException(409, 'preference_identity_changed')
+    return actor
+
+
 @router.get('', response_model=Preferences)
 def read_preferences(request: Request):
     with auth.AuthSession() as db:
@@ -34,7 +42,7 @@ def read_preferences(request: Request):
 def update_preferences(body: Preferences, request: Request):
     with auth.AuthSession() as db:
         auth.begin_write(db)
-        actor = _actor(db, request)
+        actor = write_actor(db, request)
         values = read_values(db, actor.account_id).model_dump() | body.model_dump(exclude_unset=True)
         result = Preferences.model_validate(values)
         row = db.get(auth.PersonalPreferences, actor.account_id)
@@ -50,7 +58,7 @@ def update_preferences(body: Preferences, request: Request):
 def reset_preferences(request: Request):
     with auth.AuthSession() as db:
         auth.begin_write(db)
-        actor = _actor(db, request)
+        actor = write_actor(db, request)
         row = db.get(auth.PersonalPreferences, actor.account_id)
         if row:
             db.delete(row)

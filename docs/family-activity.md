@@ -97,6 +97,16 @@ discard stale reads/queued writes after identity or server changes. Failures exp
 retry controls. Unattributed legacy local preferences/scan caches remain
 quarantined, never silently assigned to another user.
 
+Preference writes bind their captured owner with `X-Vorrat-Account`; the server
+compares it with the authenticated UUID inside the write transaction (409 on
+mismatch), never treating it as an account selector. Older direct clients without
+this optional assertion still operate only on their authenticated account.
+Accepted requests can commit for their original account after a UI transition;
+stale acknowledgements reject rather than report success for the new identity.
+Queued writes are rejected during identity transitions. Image uploads and
+alternate-barcode changes emit transactional `product_updated` records; image
+snapshots include presence/change flags only, never URLs, filenames or contents.
+
 Activity navigation and Settings > Personal settings are localized in German and
 English. The mobile timeline uses initials and explicit descriptions, quantity,
 date, batch and before/after changes. Collapsed searchable filters, refresh,

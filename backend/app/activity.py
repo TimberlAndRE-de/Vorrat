@@ -68,7 +68,7 @@ def stock_values(db, entry):
 
 
 def product_values(product):
-    return {key: getattr(product, key) for key in ('name', 'quantity_unit', 'category_id', 'default_location_id',
+    return {key: getattr(product, key) for key in ('name', 'barcode', 'quantity_unit', 'category_id', 'default_location_id',
         'default_best_before_days', 'default_open_shelf_life_days', 'default_consume_amount', 'does_not_spoil',
         'expiring_soon_days', 'low_stock_threshold', 'target_stock_level')}
 

@@ -9,6 +9,45 @@ import 'package:vorrat/api/session_client.dart';
 import 'package:vorrat/state/settings_provider.dart';
 
 void main() {
+  for (final transition in ['clear', 'server', 'login', 'logout']) {
+    test('delayed accepted PATCH is bound to original account during $transition', () async {
+      final configured = SettingsProvider();
+      await configured.setServerUrl('https://household.example');
+      final pending = Completer<http.Response>(), sent = Completer<void>();
+      final api = ApiClient(configured, client: MockClient((request) async {
+        if (request.method == 'PATCH') {
+          expect(request.headers['X-Vorrat-Account'], 'original');
+          sent.complete();
+          return pending.future;
+        }
+        if (request.url.path.endsWith('/login')) {
+          return http.Response(jsonEncode({'user': {'id': 2, 'account_id': 'next'}, 'csrf_token': 'next-csrf'}), 200);
+        }
+        return http.Response('', 204);
+      }));
+      api.currentUser = {'id': 1, 'account_id': 'original'};
+      api.sessionChecked = true;
+      final write = api.savePersonalPreferences({'language': 'de'});
+      final rejected = expectLater(write, throwsA(isA<StaleSessionResponse>()));
+      await sent.future;
+      if (transition == 'server') {
+        await configured.setServerUrl('https://other.example');
+      } else if (transition == 'login') {
+        await api.login('next', 'a sufficiently long password');
+      } else if (transition == 'logout') {
+        await api.logout();
+      } else {
+        api.clearAuthentication();
+      }
+      // The old server may already have committed for the original account.
+      // Its acknowledgement must never become a save success for this UI.
+      pending.complete(http.Response(jsonEncode({...ApiClient.defaultPreferences, 'language': 'de'}), 200));
+      await rejected;
+      expect(api.personalPreferences, ApiClient.defaultPreferences);
+      expect(api.preferencesLoaded, isFalse);
+      api.dispose();
+    });
+  }
   setUp(() => SharedPreferences.setMockInitialValues({}));
   Future<SettingsProvider> settings() async {
     final result = SettingsProvider();
