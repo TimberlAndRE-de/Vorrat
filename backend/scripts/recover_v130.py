@@ -93,7 +93,8 @@ def obtain_artifact(root):
     path = root / 'original.zip'
     with path.open('wb') as sink:
         download_blob(f'https://api.github.com/repos/{REPOSITORY}/actions/artifacts/{ARTIFACT}/zip',
-                      ZIP_DIGEST, authorization='Bearer ' + os.environ['GH_TOKEN'], sink=sink, limit=128 * 1024 * 1024)
+                      ZIP_DIGEST, authorization='Bearer ' + os.environ['GH_TOKEN'], sink=sink,
+                      limit=128 * 1024 * 1024, github_artifact=True)
     with zipfile.ZipFile(path) as archive:
         names = ['verified-image.tar', 'verified-image.json', 'verified-image.tar.sha256']
         if sorted(archive.namelist()) != sorted(names) or sum(i.file_size for i in archive.infolist()) > 512 * 1024 * 1024:

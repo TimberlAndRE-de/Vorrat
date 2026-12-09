@@ -42,4 +42,13 @@ jobs:
               except Exception as error:
                   print(json.dumps({'case':name,'safe_error_type':type(error).__name__}),flush=True)
                   raise SystemExit(1)
+          import tempfile
+          from pathlib import Path
+          from registry_blobs import download_blob
+          from recover_v130 import ZIP_DIGEST
+          with tempfile.TemporaryDirectory() as directory:
+              with (Path(directory)/'artifact.zip').open('wb') as sink:
+                  size=download_blob(url,ZIP_DIGEST,authorization='Bearer '+os.environ['READ_TOKEN'],
+                      github_artifact=True,sink=sink,limit=128*1024*1024)
+              print(json.dumps({'corrected_full_download_sha256_verified':True,'bytes':size,'sha256':ZIP_DIGEST}),flush=True)
           PY
