@@ -99,8 +99,17 @@ The feed persists condition episodes and immutable payload snapshots in SQLite.
 Repeated reads/restarts return the same event UUID, not a new notification.
 Resolution closes the episode; a new condition, date correction, threshold change
 or restock can rearm it. Transactional revision markers catch restocks/date edits
-that occur entirely between pulls. Restocking while still below threshold rearms
-once; ordinary consumption does not repeatedly rearm an active low-stock event.
+that occur entirely between pulls. Positive amount corrections (including edits
+saved with OCR/GS1 confirmation) compare the server's before/after amounts and
+update the product's restock revision in the same inventory/activity transaction.
+New batches, CSV imports, Undo and stock received through product merges also
+update that revision; merges credit the receiving product lifetime. There is no
+bulk restock endpoint; bulk consume/delete/move and shopping-list completion do
+not add inventory. Restocking while still below threshold rearms once on the next
+pull; multiple unseen increases collapse into one episode. Ordinary consumption,
+quantity decreases, no-op corrections and location-only moves do not rearm an
+active low-stock event. Old acknowledgement retries cannot acknowledge a new
+episode, and a failed revision write rolls back the stock edit and audit record.
 Expiry progresses to a separate expired episode at UTC midnight on the next pull.
 Each user/token acknowledges independently and idempotently. Old inactive events
 and receipts remain; no automatic destructive retention is introduced. Historical
@@ -124,7 +133,8 @@ attempt schema downgrade or copy only live SQLite files. No in-app restore exist
 - German/English mobile, desktop and installed PWA camera permission, FNC1,
   cancellation, offline queue and identity/server transition checks.
 - Import/configure the inactive n8n example, test a real idempotent downstream
-  receiver, retries, pagination and timezone policy; no workflow was activated here.
+  receiver, retries, pagination and intended local calendar-day behavior against
+  the UTC inventory policy / 06:00 Europe/Berlin schedule; no workflow was activated here.
 - Physical Dockhand/Restic/Garage backup and restore, filesystem permissions and
   credential revocation acceptance remain open. No production data was accessed.
 
