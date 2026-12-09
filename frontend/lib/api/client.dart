@@ -156,15 +156,15 @@ class ApiClient extends ChangeNotifier {
   void _settingsChanged() {
     if (_server != settings.serverUrl) {
       _server = settings.serverUrl;
-      clearAuthentication();
+      clearAuthentication(preservePendingLogout: true);
       sessionChecked = false;
     }
   }
 
-  void clearAuthentication() {
+  void clearAuthentication({bool preservePendingLogout = false}) {
     sessionChecked = true;
     currentUser = null;
-    _transport.clear();
+    _transport.clear(preservePendingLogout: preservePendingLogout);
     identityVersion++;
     notifyListeners();
   }

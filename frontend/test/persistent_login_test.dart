@@ -47,10 +47,10 @@ void main() {
         'cookie': cookie,
         'logout': false,
       });
-      await store.write(record);
-      expect(await NativeSessionStore().read(), record);
-      await store.write(null);
-      expect(await store.read(), isNull);
+      await store.write(origin, record);
+      expect(await NativeSessionStore().read(origin), record);
+      await store.write(origin, null);
+      expect(await store.read(origin), isNull);
     },
   );
 
@@ -95,6 +95,7 @@ void main() {
     () async {
       final store = BrowserSessionStore();
       await store.write(
+        origin,
         jsonEncode({
           'origin': origin,
           'cookie': 'secret',
@@ -102,8 +103,8 @@ void main() {
           'logout': true,
         }),
       );
-      expect(await store.read(), isNot(contains('secret')));
-      await store.write(null);
+      expect(await store.read(origin), isNot(contains('secret')));
+      await store.write(origin, null);
       for (var restart = 0; restart < 2; restart++) {
         final transport = SessionClient(
           MockClient((request) async {
@@ -120,7 +121,7 @@ void main() {
           )).statusCode,
           200,
         );
-        expect(await store.read(), isNull);
+        expect(await store.read(origin), isNull);
         transport.close();
       }
     },
@@ -278,34 +279,140 @@ void main() {
     },
   );
 
-  test('pending logout-all revokes all devices before any restored identity is exposed', () async {
-    final store = MemorySessionStore()..value = jsonEncode({'origin': origin, 'cookie': cookie, 'logout': true, 'all': true});
-    final paths = <String>[];
-    final api = ApiClient(await configured(), sessionStore: store, client: MockClient((request) async {
-      paths.add(request.url.path);
-      return request.method == 'GET' ? http.Response(sessionBody, 200) : http.Response('', 204);
-    }));
-    await api.loadSession();
-    expect(paths, ['/api/auth/session', '/api/auth/logout-all']);
-    expect(api.currentUser, isNull);
-    api.dispose();
-  });
+  test(
+    'pending logout-all revokes all devices before any restored identity is exposed',
+    () async {
+      final store = MemorySessionStore()
+        ..value = jsonEncode({
+          'origin': origin,
+          'cookie': cookie,
+          'logout': true,
+          'all': true,
+        });
+      final paths = <String>[];
+      final api = ApiClient(
+        await configured(),
+        sessionStore: store,
+        client: MockClient((request) async {
+          paths.add(request.url.path);
+          return request.method == 'GET'
+              ? http.Response(sessionBody, 200)
+              : http.Response('', 204);
+        }),
+      );
+      await api.loadSession();
+      expect(paths, ['/api/auth/session', '/api/auth/logout-all']);
+      expect(api.currentUser, isNull);
+      api.dispose();
+    },
+  );
 
-  test('a delayed secure write cannot restore credentials after logout or server invalidation', () async {
-    final store = GatedWriteStore();
-    final transport = SessionClient(MockClient((_) async => http.Response('{}', 200,
-        headers: {'set-cookie': '$cookie; HttpOnly; Secure'})), store: store)..credentialOrigin = origin;
-    final response = transport.post(Uri.parse('$origin/api/auth/login'));
-    await store.started.future;
-    final rejected = expectLater(response, throwsA(isA<StaleSessionResponse>()));
-    transport.clear();
-    store.release.complete();
-    await rejected;
-    await transport.restore(origin);
-    expect(transport.sessionHeaders['Cookie'], isNull);
-    expect(store.value, isNull);
-    transport.close();
-  });
+  test(
+    'browser logout intent survives use of another origin without persisting credentials',
+    () async {
+      final store = BrowserSessionStore();
+      await store.write(
+        origin,
+        jsonEncode({
+          'origin': origin,
+          'cookie': 'secret',
+          'logout': true,
+          'all': true,
+        }),
+      );
+      final client = SessionClient(
+        MockClient((_) async => http.Response('{}', 200)),
+        browser: true,
+        store: store,
+      )..credentialOrigin = origin;
+      // Exercise a server change before pending intent has even been read.
+      client.clear(preservePendingLogout: true);
+      client.credentialOrigin = 'https://other.example';
+      await client.restore('https://other.example');
+      await client.remember();
+      client.clear();
+      client.credentialOrigin = origin;
+      await client.restore(origin);
+      expect(client.pendingLogout, true);
+      expect(client.pendingLogoutAll, true);
+      expect(await store.read(origin), isNot(contains('secret')));
+      client.close();
+    },
+  );
+
+  test(
+    'native offline logout survives server switching and revokes before returning to the old account',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final store = NativeSessionStore();
+      final settings = await configured();
+      var offline = false;
+      var oldRevocations = 0;
+      final api = ApiClient(
+        settings,
+        sessionStore: store,
+        client: MockClient((request) async {
+          if (offline) throw http.ClientException('offline');
+          if (request.url.path == '/api/auth/logout') {
+            if (request.url.origin == origin) oldRevocations++;
+            return http.Response('', 204);
+          }
+          final body = request.url.origin == origin
+              ? sessionBody
+              : '{"user":{"id":2},"csrf_token":"new"}';
+          return http.Response(
+            body,
+            200,
+            headers: request.url.path.endsWith('/login')
+                ? {'set-cookie': '$cookie; HttpOnly; Secure'}
+                : {},
+          );
+        }),
+      );
+      await api.login('admin', 'password');
+      offline = true;
+      await expectLater(api.logout(), throwsA(isA<http.ClientException>()));
+      await settings.setServerUrl('https://other.example');
+      offline = false;
+      await api.login('other', 'password');
+      expect(api.currentUser!['id'], 2);
+      await settings.setServerUrl(origin);
+      await api.loadSession();
+      expect(api.currentUser, isNull);
+      expect(oldRevocations, 1);
+      api.dispose();
+    },
+  );
+
+  test(
+    'a delayed secure write cannot restore credentials after logout or server invalidation',
+    () async {
+      final store = GatedWriteStore();
+      final transport = SessionClient(
+        MockClient(
+          (_) async => http.Response(
+            '{}',
+            200,
+            headers: {'set-cookie': '$cookie; HttpOnly; Secure'},
+          ),
+        ),
+        store: store,
+      )..credentialOrigin = origin;
+      final response = transport.post(Uri.parse('$origin/api/auth/login'));
+      await store.started.future;
+      final rejected = expectLater(
+        response,
+        throwsA(isA<StaleSessionResponse>()),
+      );
+      transport.clear();
+      store.release.complete();
+      await rejected;
+      await transport.restore(origin);
+      expect(transport.sessionHeaders['Cookie'], isNull);
+      expect(store.value, isNull);
+      transport.close();
+    },
+  );
 
   test(
     'server/account scan caches are isolated and can be restored only for the same identity',
@@ -395,12 +502,12 @@ class GatedWriteStore extends MemorySessionStore {
   final release = Completer<void>();
   bool first = true;
   @override
-  Future<void> write(String? value) async {
+  Future<void> write(String origin, String? value) async {
     if (first) {
       first = false;
       started.complete();
       await release.future;
     }
-    await super.write(value);
+    await super.write(origin, value);
   }
 }

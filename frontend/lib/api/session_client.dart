@@ -27,8 +27,21 @@ class SessionClient extends http.BaseClient {
   SessionClient(this.inner, {this.browser = false, SessionStore? store})
     : store = store ?? persistence.createSessionStore();
 
-  Future<void> _persist(String? value) {
-    final operation = _storage.then((_) => store.write(value));
+  Future<void> _persist(String? value, {bool keepLogout = false}) {
+    final origin = credentialOrigin;
+    if (origin == null) return Future.value();
+    final operation = _storage.then((_) async {
+      if (value == null && keepLogout) {
+        final saved = await store.read(origin);
+        if (saved != null) {
+          try {
+            final record = jsonDecode(saved);
+            if (record is Map && record['logout'] == true) return;
+          } on FormatException { /* Invalid metadata is safe to forget. */ }
+        }
+      }
+      await store.write(origin, value);
+    });
     // Keep ordering after a failed platform operation, but surface failure to
     // the initiating login/logout rather than falling back to plaintext.
     _storage = operation.catchError((Object _) {});
@@ -39,7 +52,7 @@ class SessionClient extends http.BaseClient {
     if (_restoredOrigin == origin) return;
     final epoch = _epoch;
     await _storage;
-    final saved = await store.read();
+    final saved = await store.read(origin);
     if (epoch != _epoch || credentialOrigin != origin) {
       throw StaleSessionResponse();
     }
@@ -102,14 +115,14 @@ class SessionClient extends http.BaseClient {
     _epoch++;
   }
 
-  void clear() {
+  void clear({bool preservePendingLogout = false}) {
     _epoch++;
     csrfToken = null;
     _cookie = null;
     pendingLogout = false;
     pendingLogoutAll = false;
     _restoredOrigin = null;
-    _persist(null);
+    _persist(null, keepLogout: preservePendingLogout);
   }
 
   @override

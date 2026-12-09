@@ -1,4 +1,5 @@
 {
+  "authChangeServer": "Change server or sign in again",
   "authConnectionRequired": "Connect to the server to verify your session. Your sign-in has been retained.",
   "authRetry": "Retry",
   "integrationTokens": "Integration tokens",

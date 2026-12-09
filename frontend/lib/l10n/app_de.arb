@@ -1,4 +1,5 @@
 {
+  "authChangeServer": "Server wechseln oder neu anmelden",
   "authConnectionRequired": "Verbinde dich mit dem Server, um deine Sitzung zu pr\u00fcfen. Deine Anmeldung bleibt gespeichert.",
   "authRetry": "Erneut versuchen",
   "integrationTokens": "Integrationstokens",

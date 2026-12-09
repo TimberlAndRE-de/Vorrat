@@ -119,6 +119,7 @@ class VorratApp extends StatelessWidget {
                     FilledButton(onPressed: () async {
                       try { await client.loadSession(); } catch (_) { /* Remain locked; retry remains available. */ }
                     }, child: Text(l10n.authRetry)),
+                    TextButton(onPressed: () => client.clearAuthentication(preservePendingLogout: true), child: Text(l10n.authChangeServer)),
                   ]))),
           ]));
         },
@@ -168,6 +169,7 @@ class _AuthenticationGateState extends State<AuthenticationGate> with WidgetsBin
       return Scaffold(body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
         Text(l10n.authConnectionRequired),
         FilledButton(onPressed: _validate, child: Text(l10n.authRetry)),
+        TextButton(onPressed: () => api.clearAuthentication(preservePendingLogout: true), child: Text(l10n.authChangeServer)),
       ])));
     }
     return api.currentUser == null ? const LoginScreen() : const HomeShell();

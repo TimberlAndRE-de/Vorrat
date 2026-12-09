@@ -129,11 +129,16 @@ storage: Android default Keystore-backed RSA-OAEP/AES-GCM; iOS Keychain with
 Android backup is disabled and shared preferences excluded from cloud/device
 transfer; iOS entitlement configuration is included. Only an exact HTTPS-origin
 cookie is eligible for native persistence. CSRF is retrieved from the server
-after restart and never persisted. Desktop/HTTP development credentials remain
+after restart and never persisted. Desktop/native HTTP development credentials remain
 memory-only. Platform storage errors do not fall back to plaintext.
 
 Initial validation and resume block private screens until the server answers.
-Temporary network errors show a localized retry screen and retain credentials;
+A currently open, previously validated screen may retain cached observations
+and the existing offline scan workflow during a transient transport failure;
+these are not proof of current server authorization, cannot renew a deadline,
+and cannot authorize an API operation. Every protected operation is checked
+server-side. Restart/resume never authenticates from that cache.
+Validation network errors show a localized retry screen and retain credentials;
 401 forgets the credential and returns to login. Logout immediately hides private
 UI, clears in-memory credentials and invalidates pending responses. A durable
 logout intent is written before attempting revocation; native credentials needed
@@ -143,7 +148,10 @@ identity. No background renewal is used to achieve this. If offline indefinitely
 the remote credential cannot be revoked until connectivity returns or an
 administrator/CLI revokes it; a storage failure is surfaced, not hidden.
 
-Switching servers forgets old credential state. Exact scheme/host/port binding,
+Switching servers forgets normal credential state. Pending revocation is kept
+in a separate origin-bound slot (encrypted on native); it can only complete
+logout when that origin is configured again, never restore its signed-in UI.
+Use of another server cannot erase that intent. Exact scheme/host/port binding,
 epoch checks and serialized storage operations reject stale responses/writes.
 Private images/downloads retain the same credentialed client; external images
 remain credential-free and redirects are not followed. Scan queues/history are
@@ -174,7 +182,8 @@ Before final v2.0.0 acceptance, an authorized operator should:
 3. Test signed Android/iOS builds on physical devices: secure storage availability,
    reboot/first unlock, app force-close/restart, backup/transfer exclusions and
    iOS entitlements. Also verify the documented desktop/HTTP limitations.
-4. Verify network loss/retry hides private UI without losing sign-in; offline
+4. Verify validation network loss on startup/resume blocks private UI without
+   losing sign-in, and explicit server-change remains available; offline
    logout and logout-all remain signed out across restart and revoke on reconnect.
 5. Test server/account switching with delayed responses and pending scans; confirm
    that old credentials/data never appear under the new identity.
