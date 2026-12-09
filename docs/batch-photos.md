@@ -4,6 +4,8 @@ This feature is stacked on the corrected Issue #6 branch. Application version
 remains 1.3.1; release publishing, MIT attribution, port 8099, `/data` paths,
 restart policy and Docker Engine 20.10.3 deployment contract remain unchanged.
 It introduces no OCR, notifications, internal backup service or production change.
+Read-only CI also runs for stacked PRs targeting `feature/**`; the publishing
+job still requires a protected-main push and the existing release-policy approval.
 
 ## Ownership and lifecycle
 
