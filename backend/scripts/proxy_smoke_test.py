@@ -90,6 +90,12 @@ http {{
                 assert 2591940 <= int(cookie.split("Max-Age=")[1].split(";")[0]) <= 2592000
                 assert "expires=" in cookie.lower()
                 assert "set-cookie" not in client.get("/api/auth/session").headers
+                activity = client.get('/api/activity')
+                assert activity.status_code == 200 and 'no-store' in activity.headers['cache-control']
+                assert 'set-cookie' not in activity.headers
+                assert client.patch('/api/auth/preferences', json={'language': 'de'}).status_code == 403
+                assert client.patch('/api/auth/preferences', json={'language': 'de'},
+                                    headers={'Origin': base, 'X-CSRF-Token': csrf}).status_code == 200
                 assert client.post("/api/auth/activity").status_code == 403
                 docker("exec", application, "python", "-c",
                        "from app import auth; from sqlalchemy import update; db=auth.AuthSession(); db.execute(update(auth.Session).values(last_seen=auth.Session.last_seen-120)); db.commit(); db.close()")
@@ -108,7 +114,8 @@ http {{
                     headers = {"Authorization": "Bearer " + token["secret"]}
                     assert integration.get("/api/expiry", headers=headers).status_code == 200
                     assert integration.post("/api/auth/activity", headers=headers).status_code == 403
-                    for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png"):
+                    for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png",
+                                 '/api/activity', '/api/activity/actors', '/api/activity/products', '/api/auth/preferences'):
                         assert integration.get(path, headers=headers).status_code == 403
                     assert client.delete(f"/api/auth/tokens/{token['id']}", headers={"X-CSRF-Token": csrf, "Origin": base}).status_code == 204
                     assert integration.get("/api/expiry", headers=headers).status_code == 401

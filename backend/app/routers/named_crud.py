@@ -12,7 +12,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.activity import inventory_session as get_db
 from app.schemas import NamedRead, NamedWrite
 
 

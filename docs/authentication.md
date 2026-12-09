@@ -57,11 +57,15 @@ The original unversioned schema is identity v1. Issue #2 migrates it atomically
 to explicit identity schema v2, adding hashed integration tokens and preserving
 existing users/sessions. Issue #20 adds identity schema v3 with a non-destructive
 legacy/persistent session marker; users, password hashes, permissions, token rows
-and inventory are preserved. See [persistent-login migration](persistent-login.md). Future schema versions must migrate independently of
+and inventory are preserved. Issue #6 adds schema v4 with immutable account UUIDs
+and own-account preferences; existing credentials and session policy remain intact.
+See [family activity migration](family-activity.md) and
+[persistent-login migration](persistent-login.md). Future schema versions must migrate independently of
 external offline recovery and are rejected by older applications.
 
 Inventory remains in /data/vorrat.db and photos in /data/uploads. The existing
-Alembic chain and inventory models are unchanged. Existing v1.2.0 data gains no
+Alembic chain now adds a transactional activity ledger without removing existing
+data. Existing v1.2.0 data gains no
 user-owner or household filter: all signed-in users share existing and future
 products, stock, categories, locations, shopping lists, settings and history.
 The server fails closed to private requests until the local administrator exists.

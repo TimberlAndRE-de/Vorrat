@@ -33,6 +33,7 @@ class UpdateUser(BaseModel):
     is_admin: bool | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=15, max_length=128)
+    username: str | None = Field(default=None, min_length=3, max_length=64)
 
 
 def _actor(db, request, *, admin=False):
@@ -180,6 +181,11 @@ def update_user(user_id: int, body: UpdateUser, request: Request):
             raise HTTPException(404, "user_not_found")
         if body.is_admin is False or body.is_active is False:
             _protect_last_admin(db, user)
+        if body.username is not None:
+            name = auth.username(body.username)
+            if db.scalar(select(auth.User.id).where(auth.User.username == name, auth.User.id != user_id)):
+                raise HTTPException(409, "username_exists")
+            user.username = name
         for field in ("is_admin", "is_active"):
             value = getattr(body, field)
             if value is not None:
@@ -204,5 +210,6 @@ def delete_user(user_id: int, request: Request):
         _protect_last_admin(db, user)
         integrations.revoke_user_tokens(db, user_id)
         db.execute(delete(auth.Session).where(auth.Session.user_id == user_id))
+        db.execute(delete(auth.PersonalPreferences).where(auth.PersonalPreferences.account_id == user.account_id))
         db.delete(user)
         db.commit()

@@ -16,6 +16,8 @@ TOKEN_ROUTES = [
     (r"/api/expiry", EXPIRY_READ),
 ]
 SESSION_ROUTES = [
+    (r"/api/activity(?:/actors|/products)?", {"GET"}, "member"),
+    (r"/api/auth/preferences", {"GET", "PATCH", "DELETE"}, "member"),
     (r"/api/auth/(?:session|users|tokens)", {"GET"}, "member"),
     (r"/api/auth/(?:activity|logout|logout-all|password|users|tokens)", {"POST"}, "member"),
     (rf"/api/auth/users/{ID}", {"PATCH", "DELETE"}, "admin"),

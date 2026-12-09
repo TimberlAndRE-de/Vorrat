@@ -21,7 +21,9 @@ class BodyLimits:
             return await self.app(scope, receive, send)
         path = scope["path"]
         limit = MAX_JSON_BYTES
-        if path.startswith("/api/auth/"):
+        if path == '/api/auth/preferences':
+            limit = 1024
+        elif path.startswith("/api/auth/"):
             limit = 8192
         elif re.fullmatch(r"/api/products/[1-9][0-9]*/image", path):
             limit = MAX_IMAGE_BYTES + 65536  # multipart envelope, independent of file cap

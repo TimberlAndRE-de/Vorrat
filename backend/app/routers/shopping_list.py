@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.db import get_db
+from app.activity import inventory_session as get_db
+from app.activity import record as activity_record, shopping_values, shopping_record
 from app.models import Category, Product, ShoppingListItem, StockEntry
 from app.routers.stats import low_stock_products_query
 from app.schemas import ShoppingListItemCreate, ShoppingListItemRead, ShoppingListItemUpdate
@@ -63,6 +64,8 @@ def create_shopping_list_item(payload: ShoppingListItemCreate, db: Session = Dep
         raise HTTPException(404, "Category not found")
     item = ShoppingListItem(**payload.model_dump())
     db.add(item)
+    db.flush()
+    shopping_record(db, 'shopping_added', item)
     db.commit()
     db.refresh(item)
     return _to_read(item)
@@ -72,11 +75,16 @@ def create_shopping_list_item(payload: ShoppingListItemCreate, db: Session = Dep
 def clear_done_shopping_list_items(db: Session = Depends(get_db)):
     # Declared before /{item_id} -- otherwise "done" would be captured as
     # item_id and 422 on the int conversion.
-    deleted = (
+    entries = (
         db.query(ShoppingListItem)
+        .options(joinedload(ShoppingListItem.product))
         .filter(ShoppingListItem.done.is_(True))
-        .delete(synchronize_session=False)
+        .all()
     )
+    for item in entries:
+        shopping_record(db, 'shopping_removed', item, shopping_values(item))
+        db.delete(item)
+    deleted = len(entries)
     db.commit()
     return {"deleted": deleted}
 
@@ -113,6 +121,8 @@ def add_low_stock_items(db: Session = Depends(get_db)):
             amount = 1
         item = ShoppingListItem(product_id=product.id, amount=amount, unit=product.quantity_unit)
         db.add(item)
+        db.flush()
+        shopping_record(db, 'shopping_added', item)
         created.append(item)
     db.commit()
     for item in created:
@@ -128,6 +138,7 @@ def update_shopping_list_item(
     if not item:
         raise HTTPException(404, "Shopping list item not found")
     data = payload.model_dump(exclude_unset=True)
+    before = shopping_values(item)
     if "product_id" in data and data["product_id"] is not None:
         if not db.get(Product, data["product_id"]):
             raise HTTPException(404, "Product not found")
@@ -154,6 +165,11 @@ def update_shopping_list_item(
         )
     for key, value in data.items():
         setattr(item, key, value)
+    if before != shopping_values(item):
+        kind = 'shopping_completed' if not before['done'] and item.done else 'shopping_reopened' if before['done'] and not item.done else 'shopping_updated'
+        # A changed product reference must not retain an old relationship cache.
+        if 'product_id' in data: db.expire(item, ['product'])
+        shopping_record(db, kind, item, before)
     db.commit()
     db.refresh(item)
     return _to_read(item)
@@ -164,5 +180,6 @@ def delete_shopping_list_item(item_id: int, db: Session = Depends(get_db)):
     item = db.get(ShoppingListItem, item_id)
     if not item:
         raise HTTPException(404, "Shopping list item not found")
+    shopping_record(db, 'shopping_removed', item, shopping_values(item))
     db.delete(item)
     db.commit()
