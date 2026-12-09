@@ -1,5 +1,8 @@
 # v1.3.0 partial GHCR publication: investigation and proposed recovery
 
+For the subsequent read-only GitHub artifact preflight failure, see the
+[API header investigation and correction](github-artifact-preflight.md).
+
 This is a read-only investigation and a proposed, separately reviewed recovery.
 No image/tag was deleted, overwritten or promoted; no recovery job was dispatched.
 Application version remains 1.3.0. Issue #5 stays open. No TIMBERHOME access,
