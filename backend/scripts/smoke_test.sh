@@ -40,19 +40,24 @@ PRODUCT_ID=$(curl -sf -X POST "$BASE/api/products" \
 base64 -d > "$IMAGE_FILE" <<'PNG'
 iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP4z8AARwgWXg4ArpMP8aaUSCMAAAAASUVORK5CYII=
 PNG
-IMAGE_URL=$(curl -sf -X POST "$BASE/api/products/$PRODUCT_ID/image" \
-  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .image_url)
+STOCK_ID=$(curl -sf -X POST "$BASE/api/stock" -H 'content-type: application/json' -d '{"product_id":'"$PRODUCT_ID"',"amount":1}' | jq -r .id)
+IMAGE_URL=$(curl -sf -X POST "$BASE/api/stock/$STOCK_ID/photos" \
+  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .url)
 case "$IMAGE_URL" in
-  /uploads/*) : ;;
-  *) fail "expected image_url under /uploads/, got $IMAGE_URL" ;;
+  /api/batch-photos/*/image) : ;;
+  *) fail "expected protected batch image, got $IMAGE_URL" ;;
 esac
 STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
 [ "$STATUS" = "200" ] || fail "expected 200 fetching the uploaded image, got $STATUS"
 
-echo "== uploads: replacing the photo unmounts the old path (expect 404) =="
-SECOND_IMAGE_URL=$(curl -sf -X POST "$BASE/api/products/$PRODUCT_ID/image" \
-  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .image_url)
+echo "== uploads: independent photos and explicit removal =="
+SECOND_IMAGE_URL=$(curl -sf -X POST "$BASE/api/stock/$STOCK_ID/photos" \
+  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .url)
 [ "$SECOND_IMAGE_URL" != "$IMAGE_URL" ] || fail "expected a new filename on re-upload"
+STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
+[ "$STATUS" = "200" ] || fail "new upload overwrote existing batch photo"
+PHOTO_ID=$(printf '%s' "$IMAGE_URL" | cut -d/ -f4)
+curl -sf -X DELETE "$BASE/api/stock/$STOCK_ID/photos/$PHOTO_ID"
 STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
 [ "$STATUS" = "404" ] || fail "expected 404 for the replaced upload's old path, got $STATUS"
 rm -f "$IMAGE_FILE"

@@ -32,6 +32,7 @@ class Category implements NamedEntity {
 
 class Product {
   final int id;
+  final String? productUuid;
   final String? barcode;
   // Alternate/extra scannable codes for this product (#208) -- e.g. a
   // different pack size or a regional/reprinted barcode for the same item --
@@ -62,6 +63,7 @@ class Product {
 
   Product({
     required this.id,
+    this.productUuid,
     required this.name,
     this.barcode,
     this.extraBarcodes = const [],
@@ -81,6 +83,7 @@ class Product {
 
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         id: json['id'],
+        productUuid: json['product_uuid'],
         barcode: json['barcode'],
         extraBarcodes: (json['extra_barcodes'] as List?)?.cast<String>() ?? const [],
         name: json['name'],
@@ -130,6 +133,8 @@ class ProductPrefill {
 
 class StockItem {
   final int id;
+  final String? batchUuid;
+  final String? productUuid;
   final int productId;
   final int? locationId;
   final double amount;
@@ -156,6 +161,8 @@ class StockItem {
 
   StockItem({
     required this.id,
+    this.batchUuid,
+    this.productUuid,
     required this.productId,
     required this.amount,
     required this.productName,
@@ -174,6 +181,8 @@ class StockItem {
 
   factory StockItem.fromJson(Map<String, dynamic> json) => StockItem(
         id: json['id'],
+        batchUuid: json['batch_uuid'],
+        productUuid: json['product_uuid'],
         productId: json['product_id'],
         locationId: json['location_id'],
         amount: (json['amount'] as num).toDouble(),

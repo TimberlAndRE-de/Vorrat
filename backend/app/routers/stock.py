@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.activity import inventory_session as get_db
 from app.activity import record as activity_record, stock_values
+from app import batch_photos
 from app.models import ConsumptionLog, Location, Product, StockEntry
 from app.routers.settings import get_app_settings
 from app.schemas import (
@@ -514,6 +515,8 @@ def _consume_entry(
     # non-zero residue instead of an exact 0, so treat anything below this
     # epsilon as fully consumed rather than leaving a ghost entry behind.
     if entry.amount <= 1e-9:
+        batch_photos.detach(db, entry, log)
+        db.flush()
         db.delete(entry)
         return True, log.id
     return False, log.id
@@ -535,6 +538,8 @@ def _delete_entry(db: Session, entry: StockEntry) -> None:
             price=entry.price,
         )
     )
+    batch_photos.detach(db, entry)
+    db.flush()
     db.delete(entry)
 
 
@@ -677,6 +682,8 @@ def undo_consume(log_id: int, db: Session = Depends(get_db)):
     db.flush()
     activity_record(db, 'stock_restored', product=entry.product, batch_id=entry.id, quantity=entry.amount,
                     before={'undo_activity_id': log.activity_id}, after=stock_values(db, entry))
+    batch_photos.restore(db, log, entry)
+    db.flush()
     db.delete(log)
     db.commit()
     db.refresh(entry)

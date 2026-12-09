@@ -114,23 +114,25 @@ def test_update_product_with_uploads_path_traversal_image_url_does_not_delete_ou
     assert canary.read_text() == "do not delete me"
 
 
-def test_update_product_cleans_up_previously_uploaded_image_when_replaced(client):
+def test_update_product_cannot_replace_or_delete_independent_batch_photo(client):
     product = client.post("/api/products", json={"name": "Milk"}).json()
+    entry = client.post('/api/stock', json={'product_id': product['id'], 'amount': 1}).json()
     upload = client.post(
-        f"/api/products/{product['id']}/image",
+        f"/api/stock/{entry['id']}/photos",
         files={"file": ("photo.png", PNG_BYTES, "image/png")},
     )
-    old_url = upload.json()["image_url"]
-    assert old_url.startswith("/uploads/")
+    photo = upload.json()
+    assert photo['url'].startswith('/api/batch-photos/')
 
     from app.routers import products as products_router
 
-    old_path = products_router.UPLOADS_DIR / old_url.removeprefix("/uploads/")
+    old_path = products_router.UPLOADS_DIR / ('batch-'+photo['id']+'.jpg')
     assert old_path.exists()
 
-    client.patch(f"/api/products/{product['id']}", json={"image_url": "https://example.invalid/no-such-host.jpg"})
+    assert client.patch(f"/api/products/{product['id']}", json={"image_url": "https://example.invalid/no-such-host.jpg"}).status_code == 422
 
-    assert not old_path.exists()
+    assert old_path.exists()
+    assert client.get(photo['url']).status_code == 200
 
 
 class _FakeStreamResponse:

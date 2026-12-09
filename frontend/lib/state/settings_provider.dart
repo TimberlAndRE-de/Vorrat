@@ -12,6 +12,8 @@ class SettingsProvider extends ChangeNotifier {
   // support), native starts on; either can be flipped in Settings.
   bool _scanEnabled = !kIsWeb;
   bool _offCategorySuggestionsEnabled = true;
+  bool _retainScanPhotos = false;
+  bool get retainScanPhotos => _retainScanPhotos;
 
   String get serverUrl => _serverUrl;
   bool get scanEnabled => _scanEnabled;
@@ -22,6 +24,7 @@ class SettingsProvider extends ChangeNotifier {
     _serverUrl = prefs.getString(_serverUrlKey) ?? '';
     _scanEnabled = prefs.getBool(_scanEnabledKey) ?? !kIsWeb;
     _offCategorySuggestionsEnabled = prefs.getBool(_offCategorySuggestionsEnabledKey) ?? true;
+    _retainScanPhotos = prefs.getBool('retain_scan_photos') ?? false;
     notifyListeners();
   }
 
@@ -36,6 +39,13 @@ class SettingsProvider extends ChangeNotifier {
     _scanEnabled = enabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_scanEnabledKey, enabled);
+    notifyListeners();
+  }
+
+  Future<void> setRetainScanPhotos(bool enabled) async {
+    _retainScanPhotos = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('retain_scan_photos', enabled);
     notifyListeners();
   }
 

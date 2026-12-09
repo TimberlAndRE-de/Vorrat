@@ -13,6 +13,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/stock_item_actions.dart';
 import '../widgets/undo_snackbar.dart';
 import 'product_edit_screen.dart';
+import 'batch_photos_screen.dart';
 
 // Above this width the three icon+label action buttons are guaranteed to fit
 // one line even for the widest (German) labels -- measured worst case ~625;
@@ -405,7 +406,10 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
     return StockItemActions(
       key: ValueKey(item.id),
       leading: statusDot(context, item.status),
-      title: Text(formatAmount(item.amount)),
+      title: Row(children: [Expanded(child: Text(formatAmount(item.amount))),
+        IconButton(tooltip: l10n.batchPhotos, icon: const Icon(Icons.photo_library_outlined),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid, productUuid: item.productUuid)))),
+      ]),
       subtitle: Text([
         if (item.locationName != null) item.locationName!,
         if (item.bestBeforeDate != null) l10n.bbdLabel(item.bestBeforeDate!.toIso8601String().split('T').first),

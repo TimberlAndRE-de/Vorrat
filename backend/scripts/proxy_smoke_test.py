@@ -106,6 +106,14 @@ http {{
                 assert client.post("/api/products", json={"name": "blocked"}).status_code == 403
                 assert client.post("/api/products", json={"name": "blocked"}, headers={"Origin": "https://evil.invalid", "X-CSRF-Token": csrf}).status_code == 403
                 assert client.get("/api/products", headers={"Host": "evil.invalid"}).status_code == 400
+                import base64
+                product = client.post('/api/products', json={'name':'TLS photo fixture'}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
+                batch = client.post('/api/stock', json={'product_id':product['id'],'amount':1}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
+                png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP4z8AARwgWXg4ArpMP8aaUSCMAAAAASUVORK5CYII=')
+                uploaded = client.post('/api/stock/'+str(batch['id'])+'/photos', files={'file':('fixture.png',png,'image/png')}, headers={'Origin':base,'X-CSRF-Token':csrf})
+                assert uploaded.status_code == 201
+                photo = uploaded.json()
+                assert client.get(photo['url']).status_code == client.get(photo['thumbnail_url']).status_code == 200
                 created = client.post("/api/auth/tokens", json={"name": "n8n TLS fixture", "scopes": ["expiry:read"],
                     "expires_at": int(time.time()) + 3600}, headers={"Origin": base, "X-CSRF-Token": csrf})
                 assert created.status_code == 201
@@ -114,6 +122,8 @@ http {{
                     headers = {"Authorization": "Bearer " + token["secret"]}
                     assert integration.get("/api/expiry", headers=headers).status_code == 200
                     assert integration.post("/api/auth/activity", headers=headers).status_code == 403
+                    assert integration.get(photo['url'], headers=headers).status_code == 403
+                    assert integration.get(photo['thumbnail_url'], headers=headers).status_code == 403
                     for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png",
                                  '/api/activity', '/api/activity/actors', '/api/activity/products', '/api/auth/preferences'):
                         assert integration.get(path, headers=headers).status_code == 403

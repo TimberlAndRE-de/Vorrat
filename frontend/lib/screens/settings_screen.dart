@@ -322,6 +322,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
+              SwitchListTile(value: settings.retainScanPhotos, onChanged: settings.setRetainScanPhotos,
+                title: Text(l10n.retainScanPhoto), subtitle: Text(l10n.retainScanPhotoHint)),
               _section(context, l10n.settingsConnectionSection, [
                 Text(l10n.serverUrlDescription),
                 const SizedBox(height: 12),

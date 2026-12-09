@@ -55,6 +55,8 @@ def validate_image(content: bytes, declared_type: str) -> str:
 @router.get("/uploads/{filename}")
 @router.head("/uploads/{filename}", include_in_schema=False)
 def image(filename: str, request: Request):
+    if filename.startswith('batch-'):
+        raise HTTPException(404, 'Image not found')
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\.(?:jpg|jpeg|png|webp|gif)", filename) or ".." in filename:
         raise HTTPException(404, "Image not found")
     path = Path(settings.uploads_dir).resolve() / filename

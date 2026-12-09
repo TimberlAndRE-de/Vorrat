@@ -16,6 +16,12 @@ TOKEN_ROUTES = [
     (r"/api/expiry", EXPIRY_READ),
 ]
 SESSION_ROUTES = [
+    (rf'/api/stock/{ID}/photos', {'GET', 'POST'}, 'member'),
+    (rf'/api/stock/{ID}/photos/from-legacy', {'POST'}, 'member'),
+    (rf'/api/stock/{ID}/photos/[a-f0-9]{{32}}', {'DELETE'}, 'member'),
+    (r'/api/batch-photos/[a-f0-9]{32}/(?:image|thumbnail)', {'GET'}, 'member'),
+    (r'/api/legacy-product-images', {'GET'}, 'member'),
+    (r'/api/legacy-product-images/[A-Za-z0-9-]{1,64}/image', {'GET'}, 'member'),
     (r"/api/activity(?:/actors|/products)?", {"GET"}, "member"),
     (r"/api/auth/preferences", {"GET", "PATCH", "DELETE"}, "member"),
     (r"/api/auth/(?:session|users|tokens)", {"GET"}, "member"),
@@ -25,7 +31,7 @@ SESSION_ROUTES = [
     (r"/api/(?:products|locations|categories|shopping-list|stock)", {"GET", "POST"}, "member"),
     (rf"/api/(?:products|locations|categories|shopping-list|stock)/{ID}", {"PATCH", "DELETE"}, "member"),
     (rf"/api/products/{ID}", {"GET"}, "member"),
-    (rf"/api/products/{ID}/(?:image|barcodes|refresh-from-off|merge)", {"POST"}, "member"),
+    (rf"/api/products/{ID}/(?:barcodes|refresh-from-off|merge)", {"POST"}, "member"),
     (rf"/api/products/{ID}/barcodes/[^/]+", {"DELETE"}, "member"),
     (r"/api/barcode/[^/]+", {"GET"}, "member"),
     (r"/api/(?:stats|expiry|consumption-log|consumption-log/export.csv|stock/export.csv)", {"GET"}, "member"),

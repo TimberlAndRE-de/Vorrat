@@ -12,6 +12,7 @@ from app.db import get_db
 from app.models import HouseholdActivity, Location
 
 KINDS = {
+    'photo_added', 'photo_removed',
     'stock_added', 'stock_consumed', 'stock_discarded', 'stock_deleted', 'stock_corrected',
     'stock_expiry_changed', 'stock_moved', 'stock_updated', 'stock_restored', 'stock_reassigned',
     'shopping_added', 'shopping_removed', 'shopping_completed', 'shopping_reopened', 'shopping_updated',

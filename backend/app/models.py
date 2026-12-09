@@ -1,4 +1,5 @@
 from datetime import date, datetime
+import uuid
 
 from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, String, Integer, BigInteger, JSON, Index, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -30,6 +31,7 @@ class Product(Base):
     __tablename__ = "products"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    product_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
     barcode: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String)
     image_url: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -121,6 +123,7 @@ class StockEntry(Base):
     __tablename__ = "stock_entries"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    batch_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
     amount: Mapped[float] = mapped_column(Float)
@@ -143,6 +146,34 @@ class StockEntry(Base):
 
     product: Mapped[Product] = relationship()
     location: Mapped[Location | None] = relationship()
+
+    @property
+    def product_uuid(self):
+        return self.product.product_uuid
+
+
+class BatchPhoto(Base):
+    __tablename__ = 'batch_photos'
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    stock_id: Mapped[int | None] = mapped_column(ForeignKey('stock_entries.id'), index=True)
+    consumption_log_id: Mapped[int | None] = mapped_column(ForeignKey('consumption_log.id'), index=True)
+    product_name: Mapped[str] = mapped_column(String)
+    caption: Mapped[str] = mapped_column(String(200), default='')
+    purpose: Mapped[str] = mapped_column(String(16), default='general')
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LegacyProductImage(Base):
+    __tablename__ = 'legacy_product_images'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    product_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_uuid: Mapped[str | None] = mapped_column(String(36), index=True)
+    product_name: Mapped[str] = mapped_column(String)
+    reference: Mapped[str] = mapped_column(String)
 
 
 class ShoppingListItem(Base):

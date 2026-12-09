@@ -107,6 +107,11 @@ Queued writes are rejected during identity transitions. Image uploads and
 alternate-barcode changes emit transactional `product_updated` records; image
 snapshots include presence/change flags only, never URLs, filenames or contents.
 
+Issue #8 subsequently replaces new custom product-master uploads with batch-only
+photo attachments. Its `photo_added`/`photo_removed` events use this same actor and
+transaction architecture; see [batch photos](batch-photos.md). Barcode auditing
+and existing historical product-image events remain intact.
+
 Activity navigation and Settings > Personal settings are localized in German and
 English. The mobile timeline uses initials and explicit descriptions, quantity,
 date, batch and before/after changes. Collapsed searchable filters, refresh,

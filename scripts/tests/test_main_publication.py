@@ -123,6 +123,7 @@ class MainPolicyTests(unittest.TestCase):
         self.assertIn('concurrency:', publication)
         self.assertIn('cancel-in-progress: false', publication)
         self.assertIn('workflow_dispatch:\n', validation)
+        self.assertIn("branches: [develop, main, 'feature/**']", validation)
         self.assertNotIn('inputs.publish', workflow)  # Dispatch is always build-only.
         self.assertFalse((ROOT / '.github/workflows/release.yml').exists())
         self.assertFalse((ROOT / '.github/workflows/recover-v1.3.0.yml').exists())

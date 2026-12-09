@@ -6,7 +6,8 @@ on:
       - main
       - develop
   pull_request:
-    branches: [develop, main]
+    # Stacked feature PRs receive the same read-only verification suite.
+    branches: [develop, main, 'feature/**']
   workflow_dispatch:
 
 permissions:
