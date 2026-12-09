@@ -12,7 +12,6 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend/scripts'))
 import registry_blobs as blobs
-import recover_v130 as recovery
 
 URL = 'https://api.github.com/repos/TimberlAndRE-de/Vorrat/actions/artifacts/16209702690/zip'
 DATA = b'PK synthetic artifact bytes'
@@ -107,14 +106,6 @@ class ArtifactDownloadTests(unittest.TestCase):
                 blobs.download_blob(URL, DIGEST, limit=2, github_artifact=True)
         self.assertEqual(error.exception.code, 'size_limit')
 
-    def test_obtain_artifact_uses_profile_and_keeps_original_pins(self):
-        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'GH_TOKEN': 'synthetic'}), \
-             patch.object(recovery, 'download_blob', side_effect=blobs.DownloadError('http_status', status=410)) as download:
-            with self.assertRaises(blobs.DownloadError):
-                recovery.obtain_artifact(Path(directory))
-            self.assertEqual(download.call_args.args, (URL, recovery.ZIP_DIGEST))
-            self.assertTrue(download.call_args.kwargs['github_artifact'])
-            self.assertEqual(download.call_args.kwargs['limit'], 128 * 1024 * 1024)
 
 
 if __name__ == '__main__':

@@ -11,9 +11,9 @@ import urllib.error
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend/scripts'))
-from release_policy import approve, version, REPOSITORY
+from release_policy import plan, stable, version, REPOSITORY
 from verify_release_image import config_check, archive_check, manifest_check, DOCKER_MANIFEST, DOCKER_CONFIG, GZIP_LAYER
-from publish_verified_image import Registry, require_absent, promote, NoRedirect
+from publish_verified_image import Registry, require_absent, publish, latest_state, verified_artifact, NoRedirect
 from check_production_compose import check as compose_check
 
 SHA = 'a' * 40
@@ -22,60 +22,15 @@ CONFIG = 'sha256:' + 'b' * 64
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
-        self.event = {'action': 'published', 'repository': {'full_name': REPOSITORY}, 'release': {
-            'tag_name': 'v1.3.0', 'target_commitish': 'main', 'draft': False, 'prerelease': False}}
-        self.env = {'GITHUB_EVENT_NAME': 'release', 'GITHUB_REPOSITORY': REPOSITORY,
-                    'GITHUB_REF': 'refs/tags/v1.3.0', 'APPROVED_RELEASE_TAG': 'v1.3.0', 'APPROVED_RELEASE_SHA': SHA}
+        self.event = {'repository': {'full_name': REPOSITORY}, 'ref': 'refs/heads/main',
+                      'after': SHA, 'before': 'd' * 40, 'deleted': False, 'forced': False}
+        self.env = {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REPOSITORY': REPOSITORY,
+                    'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': SHA}
         self.config = {'os': 'linux', 'architecture': 'amd64', 'rootfs': {'type': 'layers', 'diff_ids': [CONFIG]},
                        'config': {'Labels': {'org.opencontainers.image.' + key: value for key, value in {
                            'version': '1.3.0', 'revision': SHA, 'source': 'https://github.com/TimberlAndRE-de/Vorrat', 'licenses': 'MIT'}.items()}}}
         self.manifest = {'schemaVersion': 2, 'mediaType': DOCKER_MANIFEST, 'config': {'mediaType': DOCKER_CONFIG, 'digest': CONFIG},
                          'layers': [{'mediaType': GZIP_LAYER, 'digest': 'sha256:' + 'c' * 64}]}
-
-    def test_explicit_approved_stable_release(self):
-        self.assertEqual(approve(self.event, self.env, '1.3.0', SHA, True), 'v1.3.0')
-
-    def test_all_other_events_denied(self):
-        for event in ('pull_request', 'pull_request_target', 'push', 'workflow_dispatch', 'workflow_run'):
-            with self.subTest(event=event), self.assertRaises(ValueError):
-                approve(self.event, self.env | {'GITHUB_EVENT_NAME': event}, '1.3.0', SHA, True)
-
-    def test_draft_prerelease_and_wrong_target_denied(self):
-        for change in ({'draft': True}, {'prerelease': True}, {'target_commitish': 'develop'}, {'target_commitish': SHA}):
-            event = copy.deepcopy(self.event)
-            event['release'].update(change)
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                approve(event, self.env, '1.3.0', SHA, True)
-
-    def test_non_main_commit_denied(self):
-        with self.assertRaises(ValueError):
-            approve(self.event, self.env, '1.3.0', SHA, False)
-
-    def test_unapproved_or_wrong_commit_denied(self):
-        for change in ({'APPROVED_RELEASE_TAG': ''}, {'APPROVED_RELEASE_SHA': ''}, {'APPROVED_RELEASE_SHA': 'b' * 40}, {'APPROVED_RELEASE_TAG': 'v1.3.1'}):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                approve(self.event, self.env | change, '1.3.0', SHA, True)
-
-    def test_wrong_repository_denied(self):
-        with self.assertRaises(ValueError):
-            approve(self.event, self.env | {'GITHUB_REPOSITORY': 'attacker/Vorrat'}, '1.3.0', SHA, True)
-
-    def test_wrong_ref_denied(self):
-        with self.assertRaises(ValueError):
-            approve(self.event, self.env | {'GITHUB_REF': 'refs/heads/feature/5-release-pipeline'}, '1.3.0', SHA, True)
-
-    def test_current_development_version_denied(self):
-        event = copy.deepcopy(self.event)
-        event['release']['tag_name'] = 'v1.2.0'
-        with self.assertRaises(ValueError):
-            approve(event, self.env | {'APPROVED_RELEASE_TAG': 'v1.2.0', 'GITHUB_REF': 'refs/tags/v1.2.0'}, '1.2.0', SHA, True)
-
-    def test_invalid_or_mismatched_tags_denied(self):
-        for tag in ('latest', 'v01.3.0', 'v1.3.0-amd64', 'v1.3.0-rc.1', 'v1.3.0+build', 'v1.3.1', '--help', 'v1.3.0\nmalicious'):
-            event = copy.deepcopy(self.event)
-            event['release']['tag_name'] = tag
-            with self.subTest(tag=tag), self.assertRaises(ValueError):
-                approve(event, self.env | {'APPROVED_RELEASE_TAG': tag}, '1.3.0', SHA, True)
 
     def test_all_repository_versions_still_match(self):
         self.assertRegex(version(Path(__file__).resolve().parents[2]), r'^\d+\.\d+\.\d+$')
@@ -157,43 +112,6 @@ class ReleaseTests(unittest.TestCase):
     def test_credential_redirect_rejected(self):
         with self.assertRaises(ValueError):
             NoRedirect().redirect_request(None, None, None, None, None, 'https://evil.invalid')
-
-    def test_latest_promoted_last_by_identical_digest(self):
-        raw = json.dumps(self.manifest).encode()
-        digest = 'sha256:' + hashlib.sha256(raw).hexdigest()
-        state = {'manifests/v1.3.0-amd64': raw}
-        registry = Mock()
-        registry.get.side_effect = lambda path: state.get(path)
-        calls = []
-        def copy_image(source, destination):
-            self.assertTrue(source.endswith('@' + digest))
-            calls.append(destination.split(':')[-1])
-            state['manifests/' + calls[-1]] = raw
-        self.assertEqual(promote(registry, copy_image, 'v1.3.0', {'config_digest': CONFIG}), digest)
-        self.assertEqual(calls, ['v1.3.0', 'latest'])
-
-    def test_invalid_manifest_never_promotes_latest(self):
-        registry = Mock()
-        registry.get.return_value = json.dumps(self.manifest | {'schemaVersion': 1}).encode()
-        copy_image = Mock()
-        with self.assertRaises(AssertionError):
-            promote(registry, copy_image, 'v1.3.0', {'config_digest': CONFIG})
-        copy_image.assert_not_called()
-
-    def test_workflow_publish_only_after_validation_with_minimal_permissions(self):
-        root = Path(__file__).resolve().parents[2]
-        workflow = (root / '.github/workflows/release.yml').read_text()
-        self.assertIn('needs: [approve, validate]', workflow)
-        self.assertIn('environment: ghcr-release', workflow)
-        self.assertEqual(workflow.count('packages: write'), 1)
-        self.assertNotIn('contents: write', workflow)
-        self.assertNotIn('pull_request_target:', workflow)
-        self.assertIn('types: [published]', workflow)
-        self.assertIn('uses: ./.github/workflows/ci.yml', workflow)
-        self.assertNotIn('docker build', workflow)
-        ci = (root / '.github/workflows/ci.yml').read_text()
-        for check in ('external_recovery_test.py', 'proxy_smoke_test.py', 'registry_smoke_test.py', 'smoke_test.sh', 'runtime_fixture check', 'check_image_deps.py', 'CRITICAL,HIGH', '--fatal-infos --fatal-warnings', 'check_arb_completeness.py'):
-            self.assertIn(check, ci)
 
     def compose(self):
         return {'volumes': {'existing-data': {'external': True, 'name': 'verified-source'}}, 'services': {'vorrat': {

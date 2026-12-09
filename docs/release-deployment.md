@@ -1,144 +1,164 @@
-# Release pipeline and staged Synology deployment
+# Verified release pipeline and staged Synology deployment
 
-For the first real v1.3.0 partial publication and proposed reviewed recovery, see
-[GHCR redirect failure and exact recovery procedure](ghcr-v1.3.0-recovery.md).
-Do not rerun the immutable old publisher or overwrite existing version tags.
+Issue #17 replaces the release-published/approval-variable workflow with a
+protected-main version workflow. The implementation PR keeps **1.3.0** unchanged;
+the reviewed version bump to **1.3.1** is a separate release preparation. No
+publication or deployment is authorized by this implementation PR.
 
-Issue #5 prepares release infrastructure; it does not authorize a release or
-deployment. The release candidate is versioned **1.3.0**. Issues #1–#5 and independent
-reviews of PRs #9–#13 are integrated into develop. See the [release preparation
-record and exact manual GitHub setup](v1.3.0-release-preparation.md) and
-[finalized English release notes](release-notes-v1.3.0.md). Their code/CI acceptance did
-not establish physical TIMBERHOME acceptance. Product-image redesign (#8) and
-v2.0.0 features are outside this work.
+## Authorization and events
 
-## Exact release trigger and approvals
+The owner's reviewed merge into protected **main** is release authorization.
+The single `ci.yml` workflow runs backend, frontend and Docker validation on
+PRs to main/develop, pushes to main/develop, and manual dispatch. Only a **main
+push with a strictly increased stable application version** can publish. Manual
+dispatch is always build-only; it has no publishing input. PRs, develop, tags,
+GitHub Releases and workflow-run events cannot publish. No Git tag or GitHub
+Release is a prerequisite. Documentation-only and unchanged-version merges
+perform validation but skip registry authentication and publication entirely.
 
-CI runs on PRs targeting develop/main, pushes to develop/main, manual validation,
-and the release workflow's reusable call. Every release repeats the **entire**
-CI suite at the tag's commit. A prior green branch build does not substitute.
+`release_policy.py` compares all five version sources at the push event's
+`before` commit and checkout. Backend project/lock, Python source, Flutter
+pubspec and Dockerfile default must agree and use canonical MAJOR.MINOR.PATCH.
+The source must equal the push `after`/GITHUB_SHA and belong to main; the previous
+commit must be an ancestor. Missing history, forced pushes, mismatches and
+version decreases fail closed. Versions through **1.3.0** can never be published
+by this pipeline. The write job repeats this source/version check.
 
-Publishing is triggered only by a GitHub **Release published** event, from this
-repository, with `target_commitish: main`, neither draft nor prerelease. It is
-not triggered by a tag push, PR, feature-branch push or manual workflow dispatch.
-`release_policy.py` independently requires:
-
-- Stable canonical `vMAJOR.MINOR.PATCH`, at least v1.3.0; development v1.2.0 is
-  always rejected. No RC/build/architecture suffix is a Git release version.
-- Identical versions in backend project, backend lock, Python source and Flutter
-  pubspec and Dockerfile default APP_VERSION. The tagged commit must match the checkout and belong to main.
-- Repository Actions variables `APPROVED_RELEASE_TAG` and `APPROVED_RELEASE_SHA`
-  exactly matching this release's tag and full 40-character commit. Empty values
-  block publishing. These are explicit per-release operator approval, not secrets.
-- A publish job depending on successful approval **and all reusable CI jobs**,
-  followed by the `ghcr-release` environment gate. The policy is repeated inside
-  that job before any registry operation.
-
-Before the separately approved first release, a repository administrator must:
-
-1. Protect main with PR review and required CI; restrict creation/update/deletion
-   of `v*` Git tags to release operators. Keep feature/develop commits untagged.
-2. Retain the owner's explicitly approved `ghcr-release` configuration: required
-   reviewer `TimberlAndRE-de`, Prevent self-review **disabled**, administrator
-   bypass **disabled**. Independent technical code review is separate from the
-   owner's manual deployment approval; no second human deployment reviewer is
-   required. Retain tag deployment rules for approved `v*` releases; do not
-   exclude tag runs by selecting only main. The exact Branch main deployment
-   rule for recovery requires separate owner authorization before dispatch.
-   A workflow's environment name alone does not configure these controls, and
-   this documentation correction changes no repository settings.
-3. Keep approval variables empty until a specific release commit is approved.
-   Only trusted administrators may change them. They are checked again after the
-   environment wait, so withdrawing approval blocks a delayed publication.
-4. Configure GHCR package access as below. No settings are changed by this PR.
-
-The release/v1.3.0 PR prepares the version bump and notes, but performs none of
-the merge, tag, Release, package publication or deployment actions. After its
-independent approval, use the actual approved **main** commit for the tag/SHA
-variables, not an assumed pre-merge branch SHA. Follow the exact manual steps in
-v1.3.0-release-preparation.md. Physical runtime/security acceptance remains a gate;
-only physical Dockhand/Restic/Garage integration and restore acceptance are
-owner-deferred to v2.0.0. Deferred items remain unchecked, and all recovery
-procedures/tests and credential-revocation guarantees remain in force. Issue #5
-stays open until the approved release and runtime/security acceptance are complete.
+Keep main protected: owner-reviewed PRs, required successful backend/frontend/
+Docker CI, no force-push/deletion or direct unreviewed changes. Keep existing Git
+tag protection. These are owner-maintained repository controls; code cannot
+prove that a push was reviewed if an administrator bypasses protection. CI does
+not change those settings. Independent review remains required for this PR.
 
 ## Build once, validate, publish the same image
 
-`build_verified_image.sh` uses a modern CI builder, linux/amd64, Docker export,
-gzip, `oci-mediatypes=false`, and disabled embedded provenance/SBOM indexes for
-the old-engine target. It records source commit time via SOURCE_DATE_EPOCH.
-Flutter/uv/Alpine bases, the CI BuildKit daemon and Actions are digest/SHA pinned; application dependency
-sets are locked. Alpine's security `apk upgrade` intentionally consumes current
-patched distribution packages: this is **not** a bit-for-bit reproducibility
-claim. One release builds once and promotes that verified artifact, never rebuilds
-in the write job. Future dependency/base updates require CI and review.
+`build_verified_image.sh` builds one linux/amd64 Docker archive with schema2/gzip,
+`oci-mediatypes=false`, and embedded provenance/SBOM indexes disabled for Engine
+20.10.3 compatibility. SOURCE_DATE_EPOCH records commit time. Existing pinned
+Actions, SDKs, base images and BuildKit daemon are retained; dependencies remain
+locked. Alpine security upgrades intentionally consume current distribution
+patches, so this is not a bit-for-bit reproducibility claim.
 
-OCI labels record source, version, revision and MIT license; LICENSE is preserved
-inside the image. `verified-image.json` identifies the image config digest,
-platform, version and revision. The Docker archive has a separate SHA-256 file.
-The loaded artifact undergoes dependency consistency, Trivy HIGH/CRITICAL with
-the existing ignore-unfixed policy, healthcheck, authenticated smoke tests, legacy
-data persistence, complete external recovery and real HTTPS proxy security tests.
-Backend/frontend regressions, strict Flutter analysis/localization and release
-policy/Actionlint/Compose checks also remain mandatory.
+The exact archive is loaded and tested for dependency consistency, Trivy
+HIGH/CRITICAL under the existing ignore-unfixed policy, health, authenticated
+inventory smoke, existing data persistence, cold external backup/recovery and
+real HTTPS proxy/token security. Backend/frontend regression tests, strict Flutter
+analysis, localization, release policy, Actionlint and Compose validation remain.
+The Docker job uploads `verified-release-image` only for a new main version and
+only after its checks succeed. Publishing depends on **all three successful jobs**.
+The publisher downloads that same run's artifact once; no rebuild or cross-run
+artifact selection occurs. It verifies archive SHA-256, config digest, source,
+revision, version, architecture and MIT labels before registry authentication.
 
-An isolated **local** registry test verifies actual Skopeo transport, Docker v2
-schema2 manifests, ordinary gzip layer media types, identical tested config and
-three identical manifest digests, including rejection of an existing version tag.
-It does not contact GHCR or establish NAS acceptance. The archive is uploaded as
-`verified-release-image` only after successful image checks. The publish job
-downloads this same run's artifact and verifies checksum, config, labels, version
-and source revision before authentication/push.
+## GHCR names, immutable versions and latest
 
-## GHCR names, immutability and permissions
+For a new stable X.Y.Z, publish:
 
-Registry path: **ghcr.io/timberlandre-de/vorrat**. For the intended first release:
-
-| Tag | Meaning |
+| Tag | Contract |
 | --- | --- |
-| `v1.3.0-amd64` | First immutable version artifact, linux/amd64 |
-| `v1.3.0` | Same exact manifest digest |
-| `latest` | Same digest, promoted last after version verification |
+| `vX.Y.Z-amd64` | Upload of the exact verified archive, immutable |
+| `vX.Y.Z` | Same raw manifest bytes, immutable |
+| `latest` | Same manifest bytes, promoted last |
 
-Future stable versions follow the same naming. No development/branch/PR tags are
-published. The workflow never overwrites either versioned tag, even on a rerun
-with identical input. Registry absence must be an explicit authenticated 404;
-permission errors, rate limits and transport errors fail closed. All releases
-share a concurrency group with cancellation disabled. Only this workflow should
-have package write access; revoke competing robot writers and disallow manual
-version-tag replacement operationally. GHCR tags are technically mutable to
-administrators: the pipeline's immutability policy is not a registry-enforced
-write-once guarantee against an administrator or a competing external writer.
+Only `publish` receives `packages: write`; all validation has `contents: read`.
+The short-lived GITHUB_TOKEN is passed through stdin/private temporary auth files,
+never command-line passwords. Checkout credentials are not persisted by release
+jobs. A job-level `ghcr-stable-release` concurrency group serializes publishers
+without cancelling a running publication. No PR job receives package write access.
 
-Skopeo uploads the tested archive as Docker schema2/gzip, verifies its config
-digest/labels, then copies by the registry manifest digest with preserve-digests.
-All three raw tag manifests must be identical. A monotonic-version check prevents
-an older release replacing latest. `published-digests.json` and the job summary
-record tags, registry manifest digest, config digest, revision and archive hash.
-Copy that record into durable approved release records/notes; Actions artifacts
-are retained 90 days, verified image archives seven days. Deploy by digest, not
-latest. Tags across a registry are not an atomic transaction: if a partial publish
-fails, latest is not intentionally promoted until version checks succeed. Inspect
-the actual registry state; a timeout can leave an uncertain completed write.
-Never delete/overwrite version tags just to retry. Investigate independently and
-use a newly approved patch version when an immutable artifact already exists.
+Before uploading, **both versioned tags must be absent**, even if an existing
+manifest would match. An authenticated 404 with explicit MANIFEST_UNKNOWN or
+NAME_UNKNOWN is absence; authentication, throttling, malformed responses, DNS,
+TLS and network errors are failures. Latest's config is digest-verified and its
+source/platform/labels checked; its stable numeric version must be older. Repeat
+checks near writes detect observed concurrent changes. Every v1.3.0 image and
+Git tag is left untouched.
 
-Only the publish job receives `contents: read` and `packages: write`; all validation
-uses read-only contents. Authentication is its short-lived GITHUB_TOKEN; no PAT
-or stored registry secret is needed for publishing. Checkout does not persist
-credentials in release jobs. Credentials go through stdin/private temporary auth
-files and are removed after the process; registry metadata requests reject
-redirects. No production service receives the GitHub token or Docker socket.
+Skopeo uploads the checksum-verified archive as Docker schema2/gzip and reports
+its manifest digest. The registry manifest must hash to that digest, reference
+the tested config, and use only ordinary gzip layers. The downloaded config must
+hash to the tested digest and match source/revision/version. Skopeo's content-
+addressed upload checks blob digests; the identical config binds the ordered
+uncompressed rootfs diff IDs. Unlike v1.3.0 recovery of an uncertain existing
+image, this new upload does not require full remote layer re-downloads. Aliases
+are direct same-package PUTs of those verified manifest bytes, with no registry
+copy or layer download. Both versioned aliases are read back before latest; all
+three are compared again afterwards.
 
-Link the GHCR package to TimberlAndRE-de/Vorrat and grant that repository Actions
-write access. Existing packages may need an explicit Actions-access grant.
-Initial package visibility may be private even for a public repository: the
-owner must deliberately set it public for anonymous pulls, or provision a
-separate least-privilege read:packages credential in Dockhand for private pulls.
-Do not put pull credentials in Compose environment or commit them. Verify package
-access, visibility and the first actual GHCR publish in the separately approved
-release step; this PR does not publish to test those settings. See
-[GitHub package workflow permissions](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions).
+Authentication/manifest/write redirects remain rejected. Blob reads retain
+HTTPS certificate/hostname verification, port 443, public DNS validation and
+connection IP pinning, credential-free redirects, bounded sizes/time/hops and
+SHA-256 verification. Signed URLs and credentials are never logged. The prior
+GitHub ZIP request profile remains covered by regression tests but is not used
+in the new release path, which uses the pinned official artifact action once.
+
+## Failure and receipts
+
+A small `published-digests.json` receipt records version, source revision,
+platform, archive/config/manifest digests, tags and completion status. It is
+checkpointed before writes and retained for **90 days**, including partial
+failure (verified archives: seven days). Copy successful receipts into durable
+operator release records; Actions retention is finite. The job summary records
+the successful digest. Deploy by digest, never by floating latest.
+
+Registry tags are not transactional. A timeout may leave a completed upload or
+alias write. A partial failure records its phase, stops further promotion and
+fails the job. A rerun encounters the existing versioned tag and fails closed;
+there is **no automatic repair, deletion, overwrite or one-off recovery engine**.
+Read the receipt and registry state independently. If a version is partially
+published, leave it untouched and prepare a reviewed higher patch version.
+Completed versions also refuse repeat publication. If latest's own write fails,
+its outcome may be uncertain; inspect read-only before planning the next release.
+
+GHCR has no conditional immutable-tag transaction: serialization covers this
+workflow, not external writers or administrators. Restrict package writers to
+this repository and authorized operators; do not run competing publishers.
+Race detection is best effort, not registry-enforced write-once protection.
+
+The package must remain linked to TimberlAndRE-de/Vorrat with repository Actions
+write access. The owner chooses public visibility for anonymous pulls or provides
+a separate least-privilege read:packages credential to Dockhand for private pulls.
+Never put pull credentials in Compose or application environment. This PR changes
+no package settings and does not publish to test access.
+
+## Owner-controlled cleanup after acceptance
+
+The active workflow no longer reads release approval variables or names an
+environment. After independently accepting the new process, the owner may remove:
+
+- `APPROVED_RELEASE_TAG`
+- `APPROVED_RELEASE_SHA`
+- `APPROVED_RECOVERY_RUN_ID`
+- `APPROVED_RECOVERY_WORKFLOW_SHA`
+- The obsolete `ghcr-release` environment and its obsolete deployment rules.
+
+Do not remove main/Git-tag protections, required CI, package access restrictions
+or runtime security controls. No repository settings are changed by this PR.
+Old workflow/script/test snapshots are non-executable `.txt` historical records
+under [history/v1.3.0-pipeline](history/v1.3.0-pipeline/README.md).
+The [v1.3.0 release preparation](v1.3.0-release-preparation.md),
+[GHCR recovery](ghcr-v1.3.0-recovery.md) and
+[artifact preflight investigation](github-artifact-preflight.md) are historical,
+not current approval instructions. Issue #5 remains open until its outstanding
+runtime/security acceptance is complete.
+
+## Proposed v1.3.1 procedure (not executed)
+
+1. Independently review and merge Issue #17 into develop; wait for green CI.
+2. In a separate reviewed release preparation, bump all five version sources to
+   1.3.1, update uv.lock consistently, and finalize English technical release notes.
+3. Open and review a release PR to protected main. Verify unchanged data/security
+   behavior and complete backend/frontend/Docker validation. This implementation
+   PR alone stays at 1.3.0 and cannot republish the existing release.
+4. After explicit owner approval, merge that release PR. Its main push runs full
+   CI, builds once and automatically publishes the tested archive if checks pass.
+   No approval variables, environment approval, Git tag or Release are required.
+5. Inspect the successful receipt and all three tag digests read-only; retain the
+   receipt outside Actions. Any Git tag/Release documentation is optional and a
+   separately authorized operation, never a publishing prerequisite.
+6. Perform separately approved physical runtime/security acceptance before any
+   production deployment. Physical Dockhand/Restic/Garage backup/restore acceptance
+   stays deferred to **v2.0.0**, unchecked, and no backup automation is introduced.
 
 ## Docker Engine 20.10.3 contract
 
