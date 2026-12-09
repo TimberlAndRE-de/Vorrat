@@ -1,5 +1,11 @@
 # v1.3.0 partial GHCR publication: investigation and proposed recovery
 
+> Historical v1.3.0 record. The active process is now documented in
+> [release-deployment.md](release-deployment.md); the former release and recovery
+> workflows are retired. Preserve this evidence; do not use its approval steps
+> for new releases.
+
+
 For the subsequent read-only GitHub artifact preflight failure, see the
 [API header investigation and correction](github-artifact-preflight.md).
 

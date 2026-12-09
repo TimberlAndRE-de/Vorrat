@@ -8,12 +8,6 @@ on:
   pull_request:
     branches: [develop, main]
   workflow_dispatch:
-  workflow_call:
-    inputs:
-      release_version:
-        type: string
-        required: false
-        default: ''
 
 permissions:
   contents: read
@@ -23,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
@@ -42,8 +38,13 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
       # Reject dependency or version changes without a matching lockfile.
       - working-directory: backend
@@ -68,17 +69,22 @@ jobs:
             exit 1
           fi
 
+      - name: Plan stable main version publication (all other events build only)
+        id: release
+        run: python3 backend/scripts/release_policy.py
+
   docker:
+    needs: backend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
         with:
           driver-opts: image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
       - name: Build once as linux/amd64 Docker-format archive
-        env:
-          RELEASE_VERSION: ${{ inputs.release_version }}
         run: sh backend/scripts/build_verified_image.sh
       - name: Lint GitHub Actions workflows
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
@@ -172,7 +178,7 @@ jobs:
         run: uv run python scripts/proxy_smoke_test.py vorrat
 
       - name: Retain the fully verified release artifact
-        if: inputs.release_version != ''
+        if: needs.backend.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-release-image
@@ -195,3 +201,38 @@ jobs:
           if docker container inspect vorrat-upgrade > /dev/null 2>&1; then
             docker logs vorrat-upgrade
           fi
+
+  publish:
+    needs: [backend, frontend, docker]
+    if: github.repository == 'TimberlAndRE-de/Vorrat' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.backend.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: ghcr-stable-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-release-image
+      - name: Install registry transport
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
+      - name: Publish the tested archive and identical manifest aliases
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 backend/scripts/publish_verified_image.py
+      - name: Retain compact publication receipt (including partial failure)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: published-release-digests
+          path: published-digests.json
+          if-no-files-found: ignore
+          retention-days: 90

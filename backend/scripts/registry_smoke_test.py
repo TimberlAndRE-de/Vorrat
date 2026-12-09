@@ -9,11 +9,12 @@ def main(root):
     tag = 'vorrat-registry-test-' + secrets.token_hex(6)
     network, registry = tag, tag + '-registry'
     code = r'''
-import json,sys,subprocess,urllib.request,time,ssl,socket,threading
+import json,sys,subprocess,urllib.request,time,ssl,socket,threading,hashlib,tarfile,io
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 sys.path.insert(0,'/review/backend/scripts')
-from publish_verified_image import promote,require_absent,IMAGE
+from publish_verified_image import publish,require_absent,IMAGE
 from verify_release_image import manifest_check,config_check
 import registry_blobs
 expected=json.load(open('/review/verified-image.json'))
@@ -62,6 +63,11 @@ class LocalRegistry:
         except urllib.error.HTTPError as e:
             if e.code==404: return None
             raise
+    def put_alias(self,name,raw,digest):
+        request=urllib.request.Request('http://registry:5000/v2/vorrat/manifests/'+name,
+            data=raw,method='PUT',headers={'Content-Type':'application/vnd.docker.distribution.manifest.v2+json'})
+        with urllib.request.urlopen(request,timeout=10) as response:
+            assert response.status==201 and response.headers['Docker-Content-Digest']==digest
 r=LocalRegistry()
 for _ in range(60):
     try:
@@ -71,20 +77,69 @@ else: raise RuntimeError('local registry not ready')
 subprocess.run(['skopeo','copy','--format','v2s2','--dest-compress-format','gzip',
     'docker-archive:/review/verified-image.tar','docker://registry:5000/vorrat:verification-amd64',
     '--dest-tls-verify=false'],check=True)
-def copy(source,dest):
-    subprocess.run(['skopeo','copy','--preserve-digests','--src-tls-verify=false',
-        '--dest-tls-verify=false','docker://'+source.replace(IMAGE,'registry:5000/vorrat'),
-        'docker://'+dest.replace(IMAGE,'registry:5000/vorrat')],check=True)
-digest=promote(r,copy,'verification',expected)
-for t in ('verification-amd64','verification','latest'):
-    assert manifest_check(r.get('manifests/'+t),expected['config_digest'])==digest
+# Verify the actual application archive before exercising the shared publisher
+# with synthetic future versions. No application version is changed by this test.
+base=r.get('manifests/verification-amd64')
+manifest_check(base,expected['config_digest'])
 config_check(json.loads(r.get('blobs/'+expected['config_digest'])),expected['version'],expected['revision'])
 assert observed, 'Real cross-origin HTTPS storage redirect was not exercised'
-try: require_absent(r,['verification'])
+
+def sha(data): return 'sha256:'+hashlib.sha256(data).hexdigest()
+def synthetic(version):
+    layer=io.BytesIO()
+    with tarfile.open(fileobj=layer,mode='w') as archive:
+        data=b'local registry regression fixture'
+        info=tarfile.TarInfo('fixture.txt');info.size=len(data);archive.addfile(info,io.BytesIO(data))
+    layer=layer.getvalue()
+    config=json.dumps({'os':'linux','architecture':'amd64','rootfs':{'type':'layers','diff_ids':[sha(layer)]},
+        'config':{'Labels':{'org.opencontainers.image.'+k:v for k,v in {
+            'version':version,'revision':expected['revision'],'source':'https://github.com/TimberlAndRE-de/Vorrat',
+            'licenses':'MIT'}.items()}}}).encode()
+    with tarfile.open('/tmp/fixture.tar','w') as archive:
+        for name,data in {'manifest.json':json.dumps([{'Config':'config.json','Layers':['layer.tar']}]).encode(),
+                          'config.json':config,'layer.tar':layer}.items():
+            info=tarfile.TarInfo(name);info.size=len(data);archive.addfile(info,io.BytesIO(data))
+    return {'version':version,'revision':expected['revision'],'config_digest':sha(config),'platform':'linux/amd64'}
+
+def upload(tag):
+    subprocess.run(['skopeo','copy','--format','v2s2','--dest-compress-format','gzip','--digestfile','/tmp/digest',
+        'docker-archive:/tmp/fixture.tar','docker://registry:5000/vorrat:'+tag,'--dest-tls-verify=false'],check=True)
+    return Path('/tmp/digest').read_text().strip()
+receipts=[]
+metadata=synthetic('1.3.2')
+receipt=publish(r,upload,metadata,receipts.append)
+digest=receipt['manifest_digest']
+for tag in ('v1.3.2-amd64','v1.3.2','latest'):
+    assert manifest_check(r.get('manifests/'+tag),metadata['config_digest'])==digest
+latest=r.get('manifests/latest')
+# Complete existing releases and even matching version tags must never be written again.
+try: publish(r,upload,metadata,receipts.append)
 except ValueError: pass
-else: raise AssertionError('Existing immutable tag accepted')
+else: raise AssertionError('Existing version accepted')
+# Interrupt after the first real upload. A retry must refuse partial publication.
+metadata=synthetic('1.3.3')
+def interrupted(tag):
+    upload(tag)
+    raise TimeoutError('synthetic interruption')
+for action in (interrupted,upload):
+    try: publish(r,action,metadata,receipts.append)
+    except ValueError: pass
+    else: raise AssertionError('Partial publication accepted')
+assert r.get('manifests/v1.3.3-amd64') is not None
+assert r.get('manifests/v1.3.3') is None and r.get('manifests/latest')==latest
+# Conflicting orphan alias: fail before creating its architecture tag.
+r.put_alias('v1.3.4',latest,digest)
+try: publish(r,upload,synthetic('1.3.4'),receipts.append)
+except ValueError: pass
+else: raise AssertionError('Conflicting alias accepted')
+assert r.get('manifests/v1.3.4-amd64') is None
+# Numeric version monotonicity rejects an older release before its upload.
+try: publish(r,upload,synthetic('1.3.1'),receipts.append)
+except ValueError: pass
+else: raise AssertionError('Latest downgrade accepted')
+assert r.get('manifests/v1.3.1-amd64') is None and r.get('manifests/latest')==latest
 server.shutdown();server.server_close()
-print('PASS: LOCAL registry schema2/gzip, same config/three digests, overwrite rejected, real cross-origin HTTPS blob redirect without credentials/cookies; not physical Docker 20.10.3 acceptance')
+print('PASS: LOCAL actual application schema2/gzip and redirected config, shared publisher same-manifest aliases, immutable complete/partial/conflicting tags, latest monotonicity, compact receipts; not physical Docker 20.10.3 acceptance')
 '''
     try:
         docker('network', 'create', network)
