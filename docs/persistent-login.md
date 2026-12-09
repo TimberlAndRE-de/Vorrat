@@ -31,9 +31,11 @@ Client requests are coalesced to at most one per minute. Server renewal writes
 are independently coalesced; ordinary requests perform no last-seen writes.
 Renewal rereads the account/session after `BEGIN IMMEDIATE`; a concurrent logout,
 password reset, disablement or CLI revocation cannot be undone. No upsert/new row
-occurs during renewal. Sampling can make the observed inactivity interval up to
-one configured renewal interval shorter than the last interaction; defaults
-limit this difference to one minute. No background heartbeat is added.
+occurs during renewal. Independent client/server sampling can make the observed inactivity interval
+slightly shorter than the last interaction: a conservative bound is the server
+renewal interval plus the client's 60 seconds (up to two minutes at defaults).
+The stored deadline remains exact and authoritative. No background heartbeat
+is added.
 
 Expired rows are removed during login, renewal cleanup and expired credential
 validation. Existing ten-session-per-account bounds remain. Each device has its
