@@ -22,6 +22,7 @@ class FakeApiClient extends ApiClient {
   List<Map<String, dynamic>> consumeCalls = [];
   List<Map<String, dynamic>> addStockCalls = [];
   bool markedOpened = false;
+  int lookupCalls = 0;
 
   // Simulates the backend's 503 response when it couldn't reach/answer from
   // Open Food Facts (#260) -- distinct from a genuine miss or a dropped
@@ -32,6 +33,7 @@ class FakeApiClient extends ApiClient {
 
   @override
   Future<BarcodeLookupResult> lookupBarcode(String code) async {
+    lookupCalls++;
     if (offUnavailable) throw ApiException(503, '{"source": "none", "reason": "off_unreachable"}');
     return BarcodeLookupResult(
       source: 'local',
@@ -121,6 +123,10 @@ void main() {
       Navigator.of(tester.element(find.byType(AddBatchSheet))).pop();
       await tester.pumpAndSettle();
       expect(api.addStockCalls, isEmpty);
+      scanner.onDetect!(BarcodeCapture(barcodes: [Barcode(rawValue: '1234567890123', format: BarcodeFormat.ean13)]));
+      await tester.pump();
+      expect(api.lookupCalls, 1);
+      expect(find.byType(AddBatchSheet), findsNothing);
     });
   }
   // ScanHistory/ScanQueue persist via SharedPreferences -- without a mocked

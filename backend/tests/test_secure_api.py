@@ -298,7 +298,7 @@ def test_identity_v1_upgrade_is_versioned_and_preserves_sessions(client):
     with auth.AuthSession() as db:
         assert users == [(u.id, u.username, u.password_hash) for u in db.scalars(select(auth.User))]
         assert sessions == list(db.scalars(select(auth.Session.token_hash)))
-        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 4
+        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 5
     assert client.get('/api/auth/session').status_code == 200
     with auth.auth_engine.begin() as connection:
         connection.exec_driver_sql('UPDATE auth_schema_version SET version=999')
@@ -358,6 +358,7 @@ def test_every_existing_api_method_has_an_explicit_policy():
     for path, operations in schema['paths'].items():
         sample = path.replace('{product_id}', '1').replace('{entry_id}', '1').replace('{category_id}', '1').replace('{location_id}', '1').replace('{item_id}', '1').replace('{user_id}', '1').replace('{token_id}', '1').replace('{log_id}', '1').replace('{code}', '111').replace('{filename}', 'fixture.png')
         sample = sample.replace('{stock_id}', '1').replace('{photo_id}', 'a'*32).replace('{legacy_id}', 'legacy-1')
+        sample = sample.replace('{event_id}', 'b'*32)
         for method in operations:
             if method in {'get', 'post', 'patch', 'delete', 'head'}:
                 assert policy(sample, method.upper()) is not None, (method, path)

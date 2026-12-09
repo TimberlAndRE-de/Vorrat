@@ -1,6 +1,7 @@
 import 'private_image.dart';
 import 'dart:typed_data';
 import '../screens/batch_photos_screen.dart';
+import 'date_assistance.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -30,8 +31,10 @@ class AddBatchSheet extends StatefulWidget {
   /// shopping-list item off carries the amount that was on the list (#323).
   final double? initialAmount;
   final Uint8List? scanFrame;
+  final List<Map<String,dynamic>> dateCandidates;
+  final String? lot;
 
-  const AddBatchSheet({super.key, required this.product, this.entry, this.initialAmount, this.scanFrame});
+  const AddBatchSheet({super.key, required this.product, this.entry, this.initialAmount, this.scanFrame, this.dateCandidates=const [],this.lot});
 
   /// Returns true once a batch was actually added/saved, or null if the sheet
   /// was cancelled/dismissed without saving.
@@ -41,13 +44,15 @@ class AddBatchSheet extends StatefulWidget {
     StockItem? entry,
     double? initialAmount,
     Uint8List? scanFrame,
+    List<Map<String,dynamic>> dateCandidates=const [],
+    String? lot,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: AddBatchSheet(product: product, entry: entry, initialAmount: initialAmount, scanFrame: scanFrame),
+        child: AddBatchSheet(product: product, entry: entry, initialAmount: initialAmount, scanFrame: scanFrame, dateCandidates:dateCandidates,lot:lot),
       ),
     );
   }
@@ -64,6 +69,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
+  DateSelection? _assisted;
 
   @override
   void initState() {
@@ -119,10 +125,11 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
     );
-    if (picked != null) setState(() => _bestBeforeDate = picked);
+    if (picked != null) setState(() { _assisted=null; _bestBeforeDate = picked; });
   }
 
   void _setBestBeforeOffset(int days) {
+    _assisted=null;
     setState(() => _bestBeforeDate = DateTime.now().add(Duration(days: days)));
   }
 
@@ -149,14 +156,17 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
         'price': price,
       };
       if (entry == null) {
-        final values = {'product_id': widget.product.id, ...payload};
+        final values = {'product_id': widget.product.id, ...payload, if(_assisted!=null) 'expiry_kind':_assisted!.kind};
         final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
         if (widget.scanFrame == null) await api.addStock(values);
         if (mounted && widget.scanFrame != null) {
           await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, scanFrame: widget.scanFrame)));
         }
       } else {
-        await api.updateStock(entry.id, payload);
+        if(_assisted!=null && entry.batchUuid!=null) {
+          await api.confirmExpiry(entry.id,entry.batchUuid!,previousDate:entry.bestBeforeDate?.toIso8601String().split('T').first,
+            previousKind:entry.expiryKind,date:_assisted!.date.toIso8601String().split('T').first,kind:_assisted!.kind,source:_assisted!.source,updates:payload);
+        } else { await api.updateStock(entry.id, payload); }
       }
       if (!mounted) return;
       await context.read<StockProvider>().refresh();
@@ -267,6 +277,10 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
               Text(l10n.doesNotSpoilStockHint, style: Theme.of(context).textTheme.bodySmall)
             else ...[
               Text(l10n.bestBeforeSectionLabel, style: Theme.of(context).textTheme.labelMedium),
+              if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
+              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_assisted=selection;_bestBeforeDate=selection.date;})),
+              if(_assisted!=null || widget.entry?.expiryKind=='use_by' || widget.entry?.expiryKind=='expiration')
+                Text(dateKindLabel(l10n,_assisted?.kind ?? widget.entry!.expiryKind)),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 8,

@@ -113,6 +113,7 @@ class AppSettings(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     expiring_soon_days: Mapped[int] = mapped_column(default=3)
+    notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default='0')
     # ISO 4217 code, used only for formatting prices in the app (#324) --
     # there is no conversion anywhere, so this is a display label, not a unit
     # the stored numbers are converted into.
@@ -128,6 +129,7 @@ class StockEntry(Base):
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
     amount: Mapped[float] = mapped_column(Float)
     best_before_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expiry_kind: Mapped[str] = mapped_column(String(16), default='best_before', server_default='best_before')
     purchased_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     opened_at: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Price *per unit* (Product.quantity_unit), not the total paid for the
@@ -150,6 +152,38 @@ class StockEntry(Base):
     @property
     def product_uuid(self):
         return self.product.product_uuid
+
+
+class NotificationRevision(Base):
+    __tablename__ = 'notification_revisions'
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer)
+
+
+class NotificationState(Base):
+    __tablename__ = 'notification_states'
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    criteria: Mapped[str] = mapped_column(String(64))
+    active: Mapped[bool] = mapped_column(Boolean)
+    event_id: Mapped[str] = mapped_column(String(32))
+
+
+class NotificationEvent(Base):
+    __tablename__ = 'notification_events'
+    __table_args__ = {'sqlite_autoincrement': True}
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(32), unique=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[int] = mapped_column(BigInteger)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class NotificationReceipt(Base):
+    __tablename__ = 'notification_receipts'
+    consumer: Mapped[str] = mapped_column(String(80), primary_key=True)
+    event_id: Mapped[str] = mapped_column(ForeignKey('notification_events.event_id'), primary_key=True)
+    acknowledged_at: Mapped[int] = mapped_column(BigInteger)
 
 
 class BatchPhoto(Base):
@@ -225,6 +259,7 @@ class ConsumptionLog(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     activity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    undo_expiry_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     amount: Mapped[float] = mapped_column(Float)
     reason: Mapped[str] = mapped_column(String)  # "used" | "spoiled"

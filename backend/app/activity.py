@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
 
 from app.db import get_db
-from app.models import HouseholdActivity, Location
+from app.models import HouseholdActivity, Location, NotificationRevision, Product, StockEntry
 
 KINDS = {
     'photo_added', 'photo_removed',
@@ -53,11 +53,33 @@ def record(db, kind, *, product=None, batch_id=None, shopping_item_id=None, name
         operation_id=db.info.setdefault('operation_id', str(uuid.uuid4())))
     db.add(item)
     db.flush()  # Failure aborts the same transaction, never a successful orphan mutation.
+    # Persist positive changes even if the feed never observes the temporarily
+    # replenished quantity. A decrease/no-op must not reset delivery receipts.
+    previous_amount = (before or {}).get('amount')
+    current_amount = (after or {}).get('amount')
+    positive_correction = (kind == 'stock_corrected' and previous_amount is not None
+                           and current_amount is not None and current_amount > previous_amount)
+    restocked_product = product if kind in {'stock_added', 'stock_restored'} or positive_correction else None
+    if (kind == 'stock_reassigned' and quantity is not None and quantity > 0
+            and (after or {}).get('product_id') != (before or {}).get('product_id')):
+        # Merge activity still names the source product. The stock increase
+        # belongs to the validated receiving product's immutable lifetime.
+        restocked_product = db.get(Product, (after or {}).get('product_id'))
+    key = None
+    if restocked_product:
+        key = 'restock:' + restocked_product.product_uuid
+    elif kind == 'stock_expiry_changed' and batch_id:
+        batch = db.get(StockEntry, batch_id)
+        if batch: key = 'expiry:' + batch.batch_uuid
+    if key:
+        revision = db.get(NotificationRevision, key)
+        if revision is None: db.add(NotificationRevision(key=key, revision=item.id))
+        else: revision.revision = item.id
     return item
 
 
 def stock_values(db, entry):
-    values = {key: getattr(entry, key) for key in ('amount', 'location_id', 'best_before_date', 'purchased_date', 'opened_at', 'price')}
+    values = {key: getattr(entry, key) for key in ('amount', 'location_id', 'best_before_date', 'expiry_kind', 'purchased_date', 'opened_at', 'price')}
     values = {key: value.isoformat() if isinstance(value, date) else value for key, value in values.items()}
     cache = db.info.setdefault('location_names', {})
     if entry.location_id not in cache:

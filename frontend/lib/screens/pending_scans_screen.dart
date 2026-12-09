@@ -31,9 +31,11 @@ class _PendingScansScreenState extends State<PendingScansScreen> {
         final saved = await Navigator.of(context).push<bool>(
           MaterialPageRoute(
             builder: (_) => ProductDetailScreen(
-              barcode: scan.barcode,
+              barcode: result.canonicalBarcode??scan.barcode,
               existingProduct: result.localProduct,
               prefill: result.prefill,
+              dateCandidates:result.dateCandidates,
+              lot:result.lot,
             ),
           ),
         );

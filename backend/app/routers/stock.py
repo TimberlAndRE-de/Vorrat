@@ -489,6 +489,7 @@ def _consume_entry(
         # reversible consume. product_id/amount/price above already cover the
         # rest of what undo_consume needs to rebuild the removed portion.
         undoable=undoable,
+        undo_expiry_kind=entry.expiry_kind if undoable else None,
         undo_location_id=entry.location_id if undoable else None,
         undo_best_before_date=entry.best_before_date if undoable else None,
         undo_purchased_date=entry.purchased_date if undoable else None,
@@ -618,9 +619,9 @@ def update_stock(entry_id: int, payload: StockEntryUpdate, db: Session = Depends
     changes = {key for key in before if before[key] != after[key]}
     kinds = []
     if 'amount' in changes: kinds.append('stock_corrected')
-    if 'best_before_date' in changes: kinds.append('stock_expiry_changed')
+    if changes & {'best_before_date', 'expiry_kind'}: kinds.append('stock_expiry_changed')
     if 'location_id' in changes: kinds.append('stock_moved')
-    if changes - {'amount', 'best_before_date', 'location_id', 'location_name'}: kinds.append('stock_updated')
+    if changes - {'amount', 'best_before_date', 'expiry_kind', 'location_id', 'location_name'}: kinds.append('stock_updated')
     for kind in kinds:
         activity_record(db, kind, product=entry.product, batch_id=entry.id,
                         quantity=entry.amount, before=before, after=after)
@@ -675,6 +676,7 @@ def undo_consume(log_id: int, db: Session = Depends(get_db)):
         amount=log.amount,
         best_before_date=log.undo_best_before_date,
         purchased_date=log.undo_purchased_date,
+        expiry_kind=log.undo_expiry_kind or 'best_before',
         opened_at=log.undo_opened_at,
         price=log.price,
     )

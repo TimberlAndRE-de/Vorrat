@@ -62,6 +62,8 @@ class _IntegrationTokensScreenState extends State<IntegrationTokensScreen> {
       'inventory:read': l10n.tokenInventory,
       'statistics:read': l10n.tokenStatistics,
       'expiry:read': l10n.tokenExpiry,
+      'notifications:read':l10n.smartTokenRead,
+      'notifications:ack':l10n.smartTokenAck,
     };
     String? scopeError;
     final accepted = await showDialog<bool>(

@@ -1,6 +1,7 @@
 import '../widgets/private_image.dart';
 import 'dart:typed_data';
 import 'batch_photos_screen.dart';
+import '../widgets/date_assistance.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -19,8 +20,10 @@ class ProductDetailScreen extends StatefulWidget {
   final Product? existingProduct;
   final ProductPrefill? prefill;
   final Uint8List? scanFrame;
+  final List<Map<String,dynamic>> dateCandidates;
+  final String? lot;
 
-  const ProductDetailScreen({super.key, this.barcode, this.existingProduct, this.prefill, this.scanFrame});
+  const ProductDetailScreen({super.key, this.barcode, this.existingProduct, this.prefill, this.scanFrame, this.dateCandidates=const [],this.lot});
 
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
@@ -37,6 +40,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
+  DateSelection? _assisted;
 
   String? get _imageUrl => widget.existingProduct?.imageUrl ?? widget.prefill?.imageUrl;
 
@@ -114,7 +118,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
     );
-    if (picked != null) setState(() => _bestBeforeDate = picked);
+    if (picked != null) setState(() { _assisted=null; _bestBeforeDate = picked; });
   }
 
   /// Product.name has no uniqueness constraint at all, and the barcode
@@ -219,6 +223,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         'location_id': _selectedLocationId,
         'amount': amount,
         'best_before_date': _doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
+        if(_assisted!=null) 'expiry_kind':_assisted!.kind,
       };
       final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
       if (widget.scanFrame == null) await api.addStock(values);
@@ -353,6 +358,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     trailing: const Icon(Icons.calendar_today),
                     onTap: _pickBestBeforeDate,
                   ),
+                if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
+                if(!_doesNotSpoil) DateAssistance(key:ValueKey(widget.existingProduct?.productUuid??widget.barcode??'manual'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,
+                  onSelected:(selection)=>setState((){_assisted=selection;_bestBeforeDate=selection.date;})),
+                if(_assisted!=null) Text(dateKindLabel(l10n,_assisted!.kind)),
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _saving ? null : _save,

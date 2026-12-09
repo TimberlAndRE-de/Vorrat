@@ -60,6 +60,8 @@ void main() {
     // already showing without the user typing anything.
     expect(find.byIcon(Icons.clear), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Save'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 

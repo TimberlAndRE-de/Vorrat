@@ -67,7 +67,7 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     r=c.post('/api/auth/login',json={'username':'recovery-admin','password':password}); assert r.status_code==200
     c.headers['X-CSRF-Token']=r.json()['csrf_token']
     r=c.post('/api/auth/users',json={'username':'recovery-member','password':password,'is_admin':False}); assert r.status_code==201
-    r=c.post('/api/auth/tokens',json={'name':'Recovery n8n','scopes':['inventory:read','expiry:read'],'expires_at':int(time.time())+86400}); assert r.status_code==201
+    r=c.post('/api/auth/tokens',json={'name':'Recovery n8n','scopes':['inventory:read','expiry:read','notifications:read','notifications:ack'],'expires_at':int(time.time())+86400}); assert r.status_code==201
     token=r.json()['secret']
     with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as integration:
         assert integration.get('/api/products',headers={'Authorization':'Bearer '+token}).status_code==200
@@ -75,6 +75,7 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.get('/api/stock/export.csv').status_code==200
     assert c.post('/api/shopping-list',json={'name':'Recovery activity fixture','amount':2}).status_code==201
     assert c.patch('/api/auth/preferences',json={'language':'de','view':'grouped'}).status_code==200
+    assert c.patch('/api/auth/notification-preferences',json={'enabled':True}).status_code==200
     first=c.get('/api/stock').json()[0]
     second=c.post('/api/stock',json={'product_id':first['product_id'],'amount':1}).json()
     photo_cases=[]
@@ -85,8 +86,13 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
         photo_cases.append({'stock_id':batch['id'],'photo':photo,'digest':hashlib.sha256(c.get(photo['url']).content).hexdigest(),'thumbnail_digest':hashlib.sha256(c.get(photo['thumbnail_url']).content).hexdigest()})
     activities=c.get('/api/activity').json()['items']
     assert activities and activities[0]['actor_name']=='recovery-admin'
+    notifications=c.get('/api/notification-events').json()['items']
+    assert len(notifications)==1 and notifications[0]['kind']=='low_stock'
+    notification_id=notifications[0]['event_id']
+    assert c.post('/api/notification-events/'+notification_id+'/ack').status_code==204
+    assert c.get('/api/notification-events').json()['items']==[]
     Path('/data/operator-state.txt').write_text('Synthetic additional persistent state')
-    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token,'photo_cases':photo_cases}))
+    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token,'photo_cases':photo_cases,'notification_id':notification_id}))
 """
         credentials = json.loads(docker("exec", "-i", container, "python", "-c", setup,
                                        stdin=json.dumps({"password": password}).encode()))
@@ -163,6 +169,7 @@ import sqlite3,json
 with sqlite3.connect('/data/auth.db') as d:
     print(json.dumps({'users':d.execute('SELECT * FROM users ORDER BY id').fetchall(),
         'preferences':d.execute('SELECT * FROM personal_preferences ORDER BY account_id').fetchall(),
+        'notification_preferences':d.execute('SELECT * FROM notification_preferences ORDER BY account_id').fetchall(),
         'tokens':d.execute('SELECT id,name,secret_hash,creator_id,scopes,created_at,expires_at,last_used_at FROM integration_tokens ORDER BY id').fetchall()}))
 """
         identities = offline(recovered, identity)
@@ -198,6 +205,9 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert activities[0]['actor_id']==r.json()['user']['account_id']
     preferences=c.get('/api/auth/preferences').json()
     assert preferences['language']=='de' and preferences['view']=='grouped'
+    assert c.get('/api/auth/notification-preferences').json()['enabled'] is True
+    assert c.get('/api/notification-events').json()['items']==[]
+    assert any(item['kind']=='low_stock' for item in c.get('/api/notification-summary').json()['items'])
     for case in v['photo_cases']:
         photos=c.get('/api/stock/'+str(case['stock_id'])+'/photos').json()
         assert len(photos)==1 and photos[0]['id']==case['photo']['id']

@@ -46,6 +46,12 @@ class PersonalPreferences(AuthBase):
     values: Mapped[str] = mapped_column(String(512), default="{}")
 
 
+class NotificationPreferences(AuthBase):
+    __tablename__ = 'notification_preferences'
+    account_id: Mapped[str] = mapped_column(ForeignKey('users.account_id', ondelete='CASCADE'), primary_key=True)
+    values: Mapped[str] = mapped_column(String(256), default='{}')
+
+
 class Session(AuthBase):
     __tablename__ = "sessions"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -101,7 +107,7 @@ def initialize() -> None:
         from sqlalchemy import inspect
         versioned = inspect(connection).has_table("auth_schema_version")
         version = connection.exec_driver_sql("SELECT version FROM auth_schema_version WHERE id=1").scalar() if versioned else 1
-        if version not in {1, 2, 3, 4}:
+        if version not in {1, 2, 3, 4, 5}:
             raise RuntimeError("Unsupported identity schema version")
         if inspect(connection).has_table("users"):
             if "account_id" not in {column["name"] for column in inspect(connection).get_columns("users")}:
@@ -113,7 +119,7 @@ def initialize() -> None:
         if "persistent" not in {column["name"] for column in inspect(connection).get_columns("sessions")}:
             connection.exec_driver_sql("ALTER TABLE sessions ADD COLUMN persistent BOOLEAN NOT NULL DEFAULT 0")
         connection.exec_driver_sql("CREATE TABLE IF NOT EXISTS auth_schema_version (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)")
-        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 4) ON CONFLICT(id) DO UPDATE SET version=4")
+        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 5) ON CONFLICT(id) DO UPDATE SET version=5")
         connection.commit()
 
 

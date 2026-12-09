@@ -40,6 +40,7 @@ class ScanScreen extends StatefulWidget {
 bool isPlausibleBarcode(String value, [BarcodeFormat? format]) {
   final trimmed = value.trim();
   if (trimmed.isEmpty) return false;
+  if(isGs1Code(trimmed)) return trimmed.length<=512;
   switch (format) {
     case BarcodeFormat.ean13:
       return RegExp(r'^\d{13}$').hasMatch(trimmed);
@@ -75,6 +76,8 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _handling = false;
   String? _lastRejected;
   ScanMode _mode = ScanMode.add;
+  String? _lastCameraKey;
+  DateTime? _lastCameraAt;
   late final MobileScannerController _scanner;
   @override
   void initState() {
@@ -87,8 +90,12 @@ class _ScanScreenState extends State<ScanScreen> {
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_handling) return;
     final barcode = capture.barcodes.firstOrNull;
-    final code = barcode?.rawValue;
+    var code = barcode?.rawValue;
     if (code == null) return;
+    if(!isGs1Code(code) && code.startsWith('01') && code.contains('\u001d') &&
+        {BarcodeFormat.dataMatrix,BarcodeFormat.code128}.contains(barcode!.format)) {
+      code=(barcode.format==BarcodeFormat.dataMatrix?']d2':']C1')+code;
+    }
 
     if (!isPlausibleBarcode(code, barcode!.format)) {
       // onDetect fires on every camera frame while the same (bad) value is
@@ -103,6 +110,9 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
     _lastRejected = null;
+    final key='${_mode.name}:$code',now=DateTime.now();
+    if(key==_lastCameraKey && _lastCameraAt!=null && now.difference(_lastCameraAt!)<const Duration(seconds:2))return;
+    _lastCameraKey=key;_lastCameraAt=now;
     await _lookUp(code, frame: _mode == ScanMode.add && context.read<ApiClient>().settings.retainScanPhotos ? capture.image : null);
   }
 
@@ -155,7 +165,7 @@ class _ScanScreenState extends State<ScanScreen> {
       final result = await api.lookupBarcode(code);
       if (!mounted || identity != api.identityVersion) return;
       final name = result.localProduct?.name ?? result.prefill?.name;
-      if (name != null) await history.add(code, name);
+      if (name != null) await history.add(result.canonicalBarcode??code, name);
       if (!mounted) return;
       if (_mode == ScanMode.add) {
         final existing = result.localProduct;
@@ -166,7 +176,7 @@ class _ScanScreenState extends State<ScanScreen> {
           // out for someone unloading a full grocery haul. Unknown barcodes
           // still need the full ProductDetailScreen form below, since there's
           // a whole product to create first.
-          final added = await AddBatchSheet.show(context, existing, scanFrame: frame);
+          final added = await AddBatchSheet.show(context, existing, scanFrame: frame, dateCandidates:result.dateCandidates,lot:result.lot);
           if (!mounted) return;
           if (added == true) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -175,7 +185,7 @@ class _ScanScreenState extends State<ScanScreen> {
           }
         } else {
           await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: code, prefill: result.prefill, scanFrame: frame)),
+            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: result.canonicalBarcode??code, prefill: result.prefill, scanFrame: frame,dateCandidates:result.dateCandidates,lot:result.lot)),
           );
         }
       } else {
@@ -211,7 +221,8 @@ class _ScanScreenState extends State<ScanScreen> {
         );
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)!.lookupFailed('$e'))),
+          SnackBar(content: Text(e.body.contains('invalid_gs1') || e.body.contains('ambiguous_barcode')
+            ? AppLocalizations.of(context)!.smartBarcodeFailure : AppLocalizations.of(context)!.lookupFailed('$e'))),
         );
       }
     } catch (e) {

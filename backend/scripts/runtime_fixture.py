@@ -71,6 +71,9 @@ def seed(root: Path) -> None:
             db.add(settings)
         settings.currency = "GBP"
         settings.expiring_soon_days = 7
+        if hasattr(settings, 'notifications_enabled'):
+            settings.notifications_enabled = True
+            product.low_stock_threshold = 4
         db.commit()
     engine.dispose()
     (root / "uploads").mkdir(exist_ok=True)

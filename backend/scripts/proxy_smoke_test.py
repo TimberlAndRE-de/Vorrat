@@ -113,6 +113,30 @@ http {{
                 uploaded = client.post('/api/stock/'+str(batch['id'])+'/photos', files={'file':('fixture.png',png,'image/png')}, headers={'Origin':base,'X-CSRF-Token':csrf})
                 assert uploaded.status_code == 201
                 photo = uploaded.json()
+                guarded={'Origin':base,'X-CSRF-Token':csrf,'X-Vorrat-Batch':batch['batch_uuid']}
+                assert client.post(f"/api/stock/{batch['id']}/photos/{photo['id']}/ocr").status_code == 403
+                recognized=client.post(f"/api/stock/{batch['id']}/photos/{photo['id']}/ocr",headers=guarded,timeout=20)
+                assert recognized.status_code == 200 and recognized.json()['requires_confirmation'] is True
+                assert client.patch('/api/settings',json={'notifications_enabled':True},headers=guarded).status_code == 200
+                assert client.patch('/api/auth/notification-preferences',json={'enabled':True},headers=guarded).status_code == 200
+                assert client.patch(f"/api/products/{product['id']}",json={'low_stock_threshold':2},headers=guarded).status_code == 200
+                events=client.get('/api/notification-events')
+                assert events.status_code == 200 and len(events.json()['items']) == 1
+                assert 'set-cookie' not in events.headers
+                original_event=events.json()['items'][0]['event_id']
+                assert client.post('/api/notification-events/'+original_event+'/ack',headers=guarded).status_code == 204
+                # Replenish and deplete entirely between real HTTPS feed pulls.
+                for amount in (3,1):
+                    assert client.patch(f"/api/stock/{batch['id']}",json={'amount':amount},headers=guarded).status_code == 200
+                rearmed=client.get('/api/notification-events').json()['items']
+                assert len(rearmed) == 1 and rearmed[0]['event_id'] != original_event
+                for _ in range(2):
+                    assert client.post('/api/notification-events/'+original_event+'/ack',headers=guarded).status_code == 204
+                    assert client.get('/api/notification-events').json()['items'] == rearmed
+                for _ in range(2):
+                    assert client.post('/api/notification-events/'+rearmed[0]['event_id']+'/ack',headers=guarded).status_code == 204
+                assert client.post(f"/api/stock/{batch['id']}/consume",json={'amount':0.25},headers=guarded).status_code == 200
+                assert client.get('/api/notification-events').json()['items'] == []
                 assert client.get(photo['url']).status_code == client.get(photo['thumbnail_url']).status_code == 200
                 created = client.post("/api/auth/tokens", json={"name": "n8n TLS fixture", "scopes": ["expiry:read"],
                     "expires_at": int(time.time()) + 3600}, headers={"Origin": base, "X-CSRF-Token": csrf})
@@ -125,7 +149,8 @@ http {{
                     assert integration.get(photo['url'], headers=headers).status_code == 403
                     assert integration.get(photo['thumbnail_url'], headers=headers).status_code == 403
                     for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png",
-                                 '/api/activity', '/api/activity/actors', '/api/activity/products', '/api/auth/preferences'):
+                                 '/api/activity', '/api/activity/actors', '/api/activity/products', '/api/auth/preferences',
+                                 '/api/notification-events','/api/notification-summary','/api/auth/notification-preferences'):
                         assert integration.get(path, headers=headers).status_code == 403
                     assert client.delete(f"/api/auth/tokens/{token['id']}", headers={"X-CSRF-Token": csrf, "Origin": base}).status_code == 204
                     assert integration.get("/api/expiry", headers=headers).status_code == 401
