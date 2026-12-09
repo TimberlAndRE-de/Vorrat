@@ -21,11 +21,11 @@ the approved release and runtime/security acceptance are completed. See
 
 ## Required v1.3.0 release and runtime/security checks
 
-- [ ] Main/tag protections, per-release approval variables and protected
-  ghcr-release configuration verified: required reviewer TimberlAndRE-de,
-  Prevent self-review disabled, administrator bypass disabled. Independent
-  technical code review is separate from owner deployment approval; no second
-  human deployment reviewer is required. v1.2.0 cannot publish.
+- [ ] Main/tag protections and required backend/frontend/Docker CI verified.
+  The Issue #17 process publishes a new stable version only after the owner's
+  reviewed merge into protected main and full validation; no per-release
+  variables or extra publishing environment gate remain. Historical v1.3.0
+  approval evidence is retained separately. No physical acceptance is implied.
 - [ ] Approved v1.3.0 version-bump commit, main ancestry and release notes reviewed.
 - [ ] First approved GHCR publish uses GITHUB_TOKEN, correct package linkage/access
   and deliberate visibility; all three tag digests equal recorded manifest digest.

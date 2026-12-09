@@ -1,5 +1,11 @@
 # GitHub Actions artifact preflight failure (v1.3.0)
 
+> Historical v1.3.0 record. The active process is now documented in
+> [release-deployment.md](release-deployment.md); the former release and recovery
+> workflows are retired. Preserve this evidence; do not use its approval steps
+> for new releases.
+
+
 ## Evidence and cause
 
 The complete logs of [run 48242842260](https://github.com/TimberlAndRE-de/Vorrat/actions/runs/48242842260),
