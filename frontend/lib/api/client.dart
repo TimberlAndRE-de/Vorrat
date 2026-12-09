@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
 import 'session_client.dart';
+import 'session_store.dart';
 import 'platform_client.dart' if (dart.library.html) 'platform_client_web.dart' as platform;
 
 import 'package:http/http.dart' as http;
@@ -142,11 +143,12 @@ class ApiClient extends ChangeNotifier {
   Map<String, dynamic>? currentUser;
   int identityVersion = 0;
   bool sessionChecked = false;
+  bool sessionLoading = false;
   bool _identityBusy = false;
   late String _server;
 
-  ApiClient(this.settings, {http.Client? client}) {
-    _transport = SessionClient(client ?? platform.createClient(), browser: kIsWeb);
+  ApiClient(this.settings, {http.Client? client, SessionStore? sessionStore}) {
+    _transport = SessionClient(client ?? platform.createClient(), browser: kIsWeb, store: sessionStore);
     _server = settings.serverUrl;
     settings.addListener(_settingsChanged);
   }
@@ -155,10 +157,12 @@ class ApiClient extends ChangeNotifier {
     if (_server != settings.serverUrl) {
       _server = settings.serverUrl;
       clearAuthentication();
+      sessionChecked = false;
     }
   }
 
   void clearAuthentication() {
+    sessionChecked = true;
     currentUser = null;
     _transport.clear();
     identityVersion++;
@@ -166,7 +170,7 @@ class ApiClient extends ChangeNotifier {
   }
 
   http.Response _check(http.Response response) {
-    if (response.statusCode == 401 && currentUser != null) clearAuthentication();
+    if (response.statusCode == 401) clearAuthentication();
     return _checked(response);
   }
 
@@ -178,16 +182,77 @@ class ApiClient extends ChangeNotifier {
   }
 
   Future<void> loadSession() => _transition(() async {
-    sessionChecked = true;
+    if (!kIsWeb && settings.serverUrl.isEmpty) {
+      sessionChecked = true;
+      notifyListeners();
+      return;
+    }
     final generation = identityVersion;
+    sessionLoading = true;
+    sessionChecked = false;
+    notifyListeners();
+    try {
+    await _restoreTransport();
+    if (_transport.pendingLogout) {
+      await _drainPendingLogout();
+      if (generation != identityVersion) throw StaleSessionResponse();
+      sessionChecked = true;
+      notifyListeners();
+      return;
+    }
     final data = jsonDecode((await _get('/api/auth/session')).body) as Map<String, dynamic>;
     if (generation != identityVersion) throw StaleSessionResponse();
-    currentUser = data['user'] as Map<String, dynamic>;
     _transport.csrfToken = data['csrf_token'] as String;
+    sessionChecked = true;
+    currentUser = data['user'] as Map<String, dynamic>;
     identityVersion++;
     _transport.invalidatePending();
     notifyListeners();
+    } catch (error) {
+      if (generation == identityVersion && !(error is ApiException && error.statusCode == 401)) {
+        sessionChecked = false; // Credential retained, identity not usable offline.
+        notifyListeners();
+      }
+      rethrow;
+    } finally {
+      sessionLoading = false;
+      notifyListeners();
+    }
   });
+
+  Future<void> _restoreTransport() async {
+    final origin = Uri.base.resolveUri(_uri('/api/health')).origin;
+    await _transport.restore(origin);
+  }
+
+  Future<void> _drainPendingLogout() async {
+    final generation = identityVersion;
+    final session = await _transport.get(_uri('/api/auth/session')).timeout(_timeout);
+    if (generation != identityVersion) throw StaleSessionResponse();
+    if (session.statusCode != 401) {
+      _checked(session);
+      _transport.csrfToken = (jsonDecode(session.body) as Map<String, dynamic>)['csrf_token'] as String;
+      final response = await _transport.post(_uri(_transport.pendingLogoutAll
+          ? '/api/auth/logout-all' : '/api/auth/logout')).timeout(_timeout);
+      if (generation != identityVersion) throw StaleSessionResponse();
+      if (response.statusCode != 401) _checked(response);
+    }
+    _transport.clear();
+  }
+
+  DateTime? _lastActivity;
+  bool _activityPending = false;
+  Future<void> recordActivity() async {
+    if (currentUser == null || !sessionChecked || _identityBusy || _activityPending) return;
+    final now = DateTime.now();
+    if (_lastActivity != null && now.difference(_lastActivity!) < const Duration(seconds: 60)) return;
+    _activityPending = true;
+    try {
+      await _post('/api/auth/activity');
+      _lastActivity = now;
+    } catch (_) { /* A 401 clears identity; network failure keeps credentials. */ }
+    finally { _activityPending = false; }
+  }
 
   Future<void> login(String username, String password) => _transition(() async {
     // Invalidate data/probes from the previous identity before authenticating.
@@ -199,16 +264,23 @@ class ApiClient extends ChangeNotifier {
     _transport.invalidatePending();
     final generation = identityVersion;
     try {
+      await _restoreTransport();
+      if (_transport.pendingLogout) await _drainPendingLogout();
+      if (generation != identityVersion) throw StaleSessionResponse();
       final data = jsonDecode((await _post('/api/auth/login', {'username': username, 'password': password})).body) as Map<String, dynamic>;
+      if (generation != identityVersion) throw StaleSessionResponse();
+      _transport.csrfToken = data['csrf_token'] as String;
+      _transport.pendingLogout = false;
+      _transport.pendingLogoutAll = false;
+      await _transport.remember();
       if (generation != identityVersion) throw StaleSessionResponse();
       sessionChecked = true;
       currentUser = data['user'] as Map<String, dynamic>;
-      _transport.csrfToken = data['csrf_token'] as String;
       identityVersion++;
       _transport.invalidatePending();
       notifyListeners();
     } catch (_) {
-      if (generation == identityVersion) _transport.clear();
+      if (generation == identityVersion && !_transport.pendingLogout) _transport.clear();
       rethrow;
     }
   });
@@ -217,8 +289,18 @@ class ApiClient extends ChangeNotifier {
     final uri = _uri(all ? '/api/auth/logout-all' : '/api/auth/logout');
     final headers = _transport.sessionHeaders;
     // Hide private UI and invalidate in-flight reads immediately, even offline.
-    clearAuthentication();
+    final saved = _transport.markLogout(all: all);
+    currentUser = null;
+    sessionChecked = true;
+    identityVersion++;
+    final generation = identityVersion;
+    notifyListeners();
+    Object? storageError;
+    try { await saved; } catch (error) { storageError = error; }
+    if (generation != identityVersion) throw StaleSessionResponse();
     await _request(() => _transport.post(uri, headers: headers).timeout(_timeout));
+    _transport.clear();
+    if (storageError != null) throw StateError('Session revoked; secure storage requires attention');
   });
 
   Future<void> changePassword(String current, String next) async {

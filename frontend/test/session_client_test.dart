@@ -10,7 +10,7 @@ import 'package:vorrat/state/settings_provider.dart';
 
 void main() {
   test(
-    'native credentials are memory-only and bound to the exact origin',
+    'native in-memory transport state remains bound to the exact origin',
     () async {
       final requests = <http.Request>[];
       final client = SessionClient(

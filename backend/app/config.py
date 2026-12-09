@@ -17,8 +17,12 @@ class Settings(BaseSettings):
     auth_database_url: str = "sqlite:///./auth.db"
     auth_cookie_secure: bool = True
     auth_allowed_origins: list[str] = []
-    auth_session_hours: int = Field(default=12, ge=1, le=168)
-    auth_idle_minutes: int = Field(default=30, ge=1, le=1440)
+    auth_session_idle_days: int = Field(default=30, ge=1, le=365)
+    auth_session_absolute_days: int = Field(default=0, ge=0, le=3650)
+    auth_session_renew_seconds: int = Field(default=60, ge=1, le=3600)
+    # Legacy values are never silently reinterpreted as persistent policy.
+    auth_session_hours: int | None = Field(default=None, ge=1, le=168)
+    auth_idle_minutes: int | None = Field(default=None, ge=1, le=1440)
     trusted_hosts: list[str] = ["localhost", "127.0.0.1", "::1"]
     trusted_proxy_ips: list[str] = []
     # Compatibility with the previously documented variable; interpreted by
@@ -40,6 +44,11 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def proxy_configuration(self):
+        if self.auth_session_hours is not None or self.auth_idle_minutes is not None:
+            if "auth_session_idle_days" not in self.model_fields_set:
+                raise ValueError("Legacy AUTH_SESSION_HOURS/AUTH_IDLE_MINUTES require migration: remove them and set AUTH_SESSION_IDLE_DAYS=30 explicitly")
+            import warnings
+            warnings.warn("Legacy session settings acknowledged: AUTH_SESSION_HOURS is retired; AUTH_IDLE_MINUTES applies only to unconverted legacy sessions. Remove both after migration.", UserWarning)
         if self.trusted_proxy_ips and self.forwarded_allow_ips:
             raise ValueError("Use TRUSTED_PROXY_IPS or legacy FORWARDED_ALLOW_IPS, not both")
         for value in self.proxy_addresses:

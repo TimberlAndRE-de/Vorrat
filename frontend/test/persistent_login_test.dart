@@ -1,0 +1,406 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vorrat/api/client.dart';
+import 'package:vorrat/api/session_client.dart';
+import 'package:vorrat/api/session_store.dart';
+import 'package:vorrat/api/session_store_browser.dart';
+import 'package:vorrat/api/session_store_native.dart';
+import 'package:vorrat/l10n/app_localizations.dart';
+import 'package:vorrat/main.dart';
+import 'package:vorrat/state/settings_provider.dart';
+import 'package:vorrat/state/scan_history.dart';
+
+const origin = 'https://inventory.example';
+final cookie = '__Host-vorrat_session=${List.filled(43, 'A').join()}';
+const sessionBody =
+    '{"user":{"id":1,"username":"admin","is_admin":true},"csrf_token":"csrf"}';
+
+Future<SettingsProvider> configured() async {
+  final settings = SettingsProvider();
+  await settings.setServerUrl(origin);
+  return settings;
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'native secure adapter retains origin-bound credential with device-only Keychain options',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final store = NativeSessionStore();
+      expect(
+        store.storage.iOptions.accessibility,
+        KeychainAccessibility.first_unlock_this_device,
+      );
+      expect(store.storage.iOptions.synchronizable, false);
+      final record = jsonEncode({
+        'origin': origin,
+        'cookie': cookie,
+        'logout': false,
+      });
+      await store.write(record);
+      expect(await NativeSessionStore().read(), record);
+      await store.write(null);
+      expect(await store.read(), isNull);
+    },
+  );
+
+  test(
+    'native restart restores secure cookie but never persists password or CSRF',
+    () async {
+      final store =
+          MemorySessionStore(); // Fake platform keystore for transport tests.
+      final requests = <http.Request>[];
+      http.Client network() => MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          sessionBody,
+          200,
+          headers: request.url.path.endsWith('/login')
+              ? {'set-cookie': '$cookie; Secure; HttpOnly'}
+              : {},
+        );
+      });
+      final settings = await configured();
+      final first = ApiClient(settings, client: network(), sessionStore: store);
+      await first.login('admin', 'never-persist-this-password');
+      expect(store.value, contains(cookie));
+      expect(store.value, isNot(contains('never-persist-this-password')));
+      expect(store.value, isNot(contains('csrf')));
+      first.dispose();
+      final restarted = ApiClient(
+        settings,
+        client: network(),
+        sessionStore: store,
+      );
+      expect(restarted.currentUser, isNull);
+      await restarted.loadSession();
+      expect(requests.last.headers['Cookie'], cookie);
+      expect(restarted.currentUser!['id'], 1);
+      restarted.dispose();
+    },
+  );
+
+  test(
+    'browser/PWA restart validates HttpOnly-cookie session and stores only logout intent',
+    () async {
+      final store = BrowserSessionStore();
+      await store.write(
+        jsonEncode({
+          'origin': origin,
+          'cookie': 'secret',
+          'csrf': 'secret',
+          'logout': true,
+        }),
+      );
+      expect(await store.read(), isNot(contains('secret')));
+      await store.write(null);
+      for (var restart = 0; restart < 2; restart++) {
+        final transport = SessionClient(
+          MockClient((request) async {
+            expect(request.headers['Cookie'], isNull);
+            return http.Response(sessionBody, 200);
+          }),
+          browser: true,
+          store: store,
+        )..credentialOrigin = origin;
+        await transport.restore(origin);
+        expect(
+          (await transport.get(
+            Uri.parse('$origin/api/auth/session'),
+          )).statusCode,
+          200,
+        );
+        expect(await store.read(), isNull);
+        transport.close();
+      }
+    },
+  );
+
+  test(
+    'insecure or different origins cannot restore a stored native credential',
+    () async {
+      for (final other in [
+        'http://inventory.example',
+        'https://other.example',
+        'https://inventory.example:8443',
+      ]) {
+        final store = MemorySessionStore()
+          ..value = jsonEncode({'origin': origin, 'cookie': cookie});
+        final transport = SessionClient(
+          MockClient((request) async {
+            expect(request.headers['Cookie'], isNull);
+            expect(request.headers['X-CSRF-Token'], isNull);
+            return http.Response('{}', 200);
+          }),
+          store: store,
+        )..credentialOrigin = other;
+        await transport.restore(other);
+        await transport.get(Uri.parse('$other/api/auth/session'));
+        transport.close();
+      }
+    },
+  );
+
+  test(
+    'temporary network failure retains credential and later validation restores identity',
+    () async {
+      final store = MemorySessionStore()
+        ..value = jsonEncode({'origin': origin, 'cookie': cookie});
+      var offline = true;
+      final api = ApiClient(
+        await configured(),
+        sessionStore: store,
+        client: MockClient((request) async {
+          if (offline) throw http.ClientException('offline');
+          return http.Response(sessionBody, 200);
+        }),
+      );
+      await expectLater(
+        api.loadSession(),
+        throwsA(isA<http.ClientException>()),
+      );
+      expect(api.currentUser, isNull);
+      expect(api.sessionChecked, false);
+      expect(store.value, contains(cookie));
+      offline = false;
+      await api.loadSession();
+      expect(api.currentUser!['id'], 1);
+      api.dispose();
+    },
+  );
+
+  test(
+    'expired or revoked stored session is forgotten and never treated as authenticated',
+    () async {
+      final store = MemorySessionStore()
+        ..value = jsonEncode({'origin': origin, 'cookie': cookie});
+      final api = ApiClient(
+        await configured(),
+        sessionStore: store,
+        client: MockClient(
+          (_) async =>
+              http.Response('{"detail":"authentication_required"}', 401),
+        ),
+      );
+      await expectLater(api.loadSession(), throwsA(isA<ApiException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(api.currentUser, isNull);
+      expect(api.sessionChecked, true);
+      expect(store.value, isNull);
+      api.dispose();
+    },
+  );
+
+  test(
+    'offline logout hides identity and durable intent revokes on next connected restart',
+    () async {
+      final store = MemorySessionStore();
+      var offline = false;
+      var revocations = 0;
+      http.Client network() => MockClient((request) async {
+        if (offline) throw http.ClientException('offline');
+        if (request.url.path == '/api/auth/logout') {
+          revocations++;
+          expect(request.headers['Cookie'], cookie);
+          expect(request.headers['X-CSRF-Token'], 'csrf');
+          return http.Response(
+            '',
+            204,
+            headers: {'set-cookie': '__Host-vorrat_session=; Max-Age=0'},
+          );
+        }
+        return http.Response(
+          sessionBody,
+          200,
+          headers: request.url.path.endsWith('/login')
+              ? {'set-cookie': '$cookie; HttpOnly; Secure'}
+              : {},
+        );
+      });
+      final settings = await configured();
+      final api = ApiClient(settings, sessionStore: store, client: network());
+      await api.login('admin', 'long-password');
+      offline = true;
+      await expectLater(api.logout(), throwsA(isA<http.ClientException>()));
+      expect(api.currentUser, isNull);
+      expect(jsonDecode(store.value!)['logout'], true);
+      api.dispose();
+      offline = false;
+      final restarted = ApiClient(
+        settings,
+        sessionStore: store,
+        client: network(),
+      );
+      await restarted.loadSession();
+      expect(restarted.currentUser, isNull);
+      expect(revocations, 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(store.value, isNull);
+      restarted.dispose();
+    },
+  );
+
+  test(
+    'health and session probes never renew; foreground activity is coalesced',
+    () async {
+      final paths = <String>[];
+      final api = ApiClient(
+        await configured(),
+        sessionStore: MemorySessionStore(),
+        client: MockClient((request) async {
+          paths.add(request.url.path);
+          return request.url.path == '/api/auth/activity'
+              ? http.Response('', 204)
+              : http.Response(sessionBody, 200);
+        }),
+      );
+      await api.loadSession();
+      await api.checkHealth();
+      expect(paths, isNot(contains('/api/auth/activity')));
+      await Future.wait([
+        api.recordActivity(),
+        api.recordActivity(),
+        api.recordActivity(),
+      ]);
+      await api.recordActivity();
+      expect(paths.where((path) => path == '/api/auth/activity').length, 1);
+      api.dispose();
+    },
+  );
+
+  test('pending logout-all revokes all devices before any restored identity is exposed', () async {
+    final store = MemorySessionStore()..value = jsonEncode({'origin': origin, 'cookie': cookie, 'logout': true, 'all': true});
+    final paths = <String>[];
+    final api = ApiClient(await configured(), sessionStore: store, client: MockClient((request) async {
+      paths.add(request.url.path);
+      return request.method == 'GET' ? http.Response(sessionBody, 200) : http.Response('', 204);
+    }));
+    await api.loadSession();
+    expect(paths, ['/api/auth/session', '/api/auth/logout-all']);
+    expect(api.currentUser, isNull);
+    api.dispose();
+  });
+
+  test('a delayed secure write cannot restore credentials after logout or server invalidation', () async {
+    final store = GatedWriteStore();
+    final transport = SessionClient(MockClient((_) async => http.Response('{}', 200,
+        headers: {'set-cookie': '$cookie; HttpOnly; Secure'})), store: store)..credentialOrigin = origin;
+    final response = transport.post(Uri.parse('$origin/api/auth/login'));
+    await store.started.future;
+    final rejected = expectLater(response, throwsA(isA<StaleSessionResponse>()));
+    transport.clear();
+    store.release.complete();
+    await rejected;
+    await transport.restore(origin);
+    expect(transport.sessionHeaders['Cookie'], isNull);
+    expect(store.value, isNull);
+    transport.close();
+  });
+
+  test(
+    'server/account scan caches are isolated and can be restored only for the same identity',
+    () async {
+      final history = ScanHistory();
+      await history.selectIdentity('$origin:1');
+      await history.add('123', 'Private name');
+      await history.selectIdentity('$origin:2');
+      expect(history.entries, isEmpty);
+      await history.selectIdentity('https://other.example:1');
+      expect(history.entries, isEmpty);
+      await history.selectIdentity(null);
+      expect(history.entries, isEmpty);
+      await history.selectIdentity('$origin:1');
+      expect(history.entries.single.name, 'Private name');
+    },
+  );
+
+  testWidgets(
+    'network failure shows localized verification retry, never private content or forced login',
+    (tester) async {
+      final settings = await configured();
+      final store = MemorySessionStore()
+        ..value = jsonEncode({'origin': origin, 'cookie': cookie});
+      final api = ApiClient(
+        settings,
+        sessionStore: store,
+        client: MockClient((_) async => throw http.ClientException('offline')),
+      );
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: api,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const AuthenticationGate(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(store.value, contains(cookie));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'automatic rebuilds do not send activity; explicit pointer and keyboard events do',
+    (tester) async {
+      final settings = await configured();
+      final api = CountingActivityApi(settings);
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ApiClient>.value(
+          value: api,
+          child: const MaterialApp(
+            home: SessionActivity(child: Scaffold(body: TextField())),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(api.activities, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.tap(find.byType(TextField));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      expect(api.activities, greaterThan(0));
+      final beforeBackground = api.activities;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      expect(api.activities, beforeBackground);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    },
+  );
+}
+
+class CountingActivityApi extends ApiClient {
+  int activities = 0;
+  CountingActivityApi(super.settings);
+  @override
+  Future<void> recordActivity() async {
+    activities++;
+  }
+}
+
+class GatedWriteStore extends MemorySessionStore {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  bool first = true;
+  @override
+  Future<void> write(String? value) async {
+    if (first) {
+      first = false;
+      started.complete();
+      await release.future;
+    }
+    await super.write(value);
+  }
+}

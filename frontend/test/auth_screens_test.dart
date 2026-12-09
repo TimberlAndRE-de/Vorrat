@@ -34,6 +34,7 @@ class TestAuthApi extends ApiClient {
   Future<void> createUser(String name, String password, bool admin) async {
     creates++;
   }
+  void markUnverified() { sessionChecked = false; notifyListeners(); }
 }
 
 Widget wrap(
@@ -189,5 +190,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('private route'), findsNothing);
     expect(find.byType(LoginScreen), findsOneWidget);
+  });
+
+  testWidgets('unverified resumed session blocks pushed private routes without logging out', (tester) async {
+    final settings = SettingsProvider();
+    final api = TestAuthApi(settings, signedIn: true);
+    await tester.pumpWidget(VorratApp(settings: settings, scanQueue: ScanQueue(), scanHistory: ScanHistory(), api: api));
+    await tester.pump();
+    Navigator.of(tester.element(find.byType(HomeShell))).push(MaterialPageRoute<void>(
+      builder: (_) => const Scaffold(body: Text('private route'))));
+    await tester.pumpAndSettle();
+    api.markUnverified();
+    await tester.pumpAndSettle();
+    expect(find.text('private route'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(api.currentUser, isNotNull);
   });
 }

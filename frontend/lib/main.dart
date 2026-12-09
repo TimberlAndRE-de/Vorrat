@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'api/client.dart';
@@ -91,15 +92,38 @@ class VorratApp extends StatelessWidget {
           update: (_, api, previous) => previous?.identityVersion == api.identityVersion ? previous! : StockProvider(api),
         ),
       ],
-      child: Builder(builder: (context) => MaterialApp(
+      child: Builder(builder: (context) {
+        final client = context.watch<ApiClient>();
+        final server = Uri.base.resolve(settings.serverUrl.isEmpty ? '/' : settings.serverUrl);
+        final origin = ['https', 'http'].contains(server.scheme) ? server.origin : 'unconfigured';
+        final identity = client.sessionChecked && client.currentUser != null
+            ? '$origin:${client.currentUser!['id']}:${client.currentUser!['username']}' : null;
+        scanQueue.selectIdentity(identity);
+        scanHistory.selectIdentity(identity);
+        return MaterialApp(
         key: ValueKey(context.watch<ApiClient>().identityVersion),
         title: 'Vorrat',
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         theme: _buildTheme(Brightness.light),
         darkTheme: _buildTheme(Brightness.dark),
+        builder: (context, child) {
+          final blocked = client.currentUser != null && !client.sessionChecked;
+          final l10n = AppLocalizations.of(context)!;
+          return SessionActivity(child: Stack(children: [
+            Offstage(offstage: blocked, child: child!),
+            if (blocked) Scaffold(body: Center(child: client.sessionLoading
+                ? const CircularProgressIndicator()
+                : Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(l10n.authConnectionRequired),
+                    FilledButton(onPressed: () async {
+                      try { await client.loadSession(); } catch (_) { /* Remain locked; retry remains available. */ }
+                    }, child: Text(l10n.authRetry)),
+                  ]))),
+          ]));
+        },
         home: const AuthenticationGate(),
-      )),
+      ); }),
     );
   }
 }
@@ -110,24 +134,66 @@ class AuthenticationGate extends StatefulWidget {
   State<AuthenticationGate> createState() => _AuthenticationGateState();
 }
 
-class _AuthenticationGateState extends State<AuthenticationGate> {
+class _AuthenticationGateState extends State<AuthenticationGate> with WidgetsBindingObserver {
   bool _loading = true;
+  bool _unavailable = false;
+  Future<void> _validate() async {
+    setState(() { _loading = true; _unavailable = false; });
+    try { await context.read<ApiClient>().loadSession(); }
+    catch (error) {
+      if (mounted && !(error is ApiException && error.statusCode == 401)) _unavailable = true;
+    }
+    if (mounted) setState(() => _loading = false);
+  }
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final api = context.read<ApiClient>();
     if (api.sessionChecked) { _loading = false; }
-    else { Future.microtask(() async {
-      try { await api.loadSession(); } catch (_) { /* Fail closed to login. */ }
-      if (mounted) setState(() => _loading = false);
-    }); }
+    else { Future.microtask(_validate); }
   }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_loading) _validate();
+  }
+  @override
+  void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override
   Widget build(BuildContext context) {
     final api = context.watch<ApiClient>();
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_unavailable) {
+      final l10n = AppLocalizations.of(context)!;
+      return Scaffold(body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(l10n.authConnectionRequired),
+        FilledButton(onPressed: _validate, child: Text(l10n.authRetry)),
+      ])));
+    }
     return api.currentUser == null ? const LoginScreen() : const HomeShell();
   }
+}
+
+/// No timer, polling or lifecycle event renews authentication. Only foreground
+/// pointer/keyboard interaction can ask the API for a rate-limited renewal.
+class SessionActivity extends StatelessWidget {
+  final Widget child;
+  const SessionActivity({super.key, required this.child});
+  void _activity(BuildContext context) {
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      context.read<ApiClient>().recordActivity();
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    onKeyEvent: (_, event) {
+      if (event is KeyDownEvent) _activity(context);
+      return KeyEventResult.ignored;
+    },
+    child: Listener(onPointerDown: (_) => _activity(context),
+      onPointerSignal: (_) => _activity(context), child: child),
+  );
 }
 
 enum _AppTab { stock, shopping, scan, settings }

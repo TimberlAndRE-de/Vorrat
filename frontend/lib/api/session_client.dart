@@ -1,11 +1,16 @@
 import 'package:http/http.dart' as http;
+import 'dart:convert';
+import 'session_store.dart';
+import 'session_store_browser.dart'
+    if (dart.library.io) 'session_store_native.dart'
+    as persistence;
 
 class StaleSessionResponse extends http.ClientException {
   StaleSessionResponse() : super('Response belongs to an earlier identity');
 }
 
-/// A native session cookie lives only in memory. Web cookies remain HttpOnly
-/// and are managed by the browser. Neither session nor CSRF is persisted.
+/// Native cookies are stored only in platform-backed secure storage and bound
+/// to the exact HTTPS origin. Web cookies remain exclusively browser-managed.
 class SessionClient extends http.BaseClient {
   final http.Client inner;
   final bool browser;
@@ -13,8 +18,74 @@ class SessionClient extends http.BaseClient {
   String? csrfToken;
   String? _cookie;
   int _epoch = 0;
+  final SessionStore store;
+  Future<void> _storage = Future.value();
+  String? _restoredOrigin;
+  bool pendingLogout = false;
+  bool pendingLogoutAll = false;
 
-  SessionClient(this.inner, {this.browser = false});
+  SessionClient(this.inner, {this.browser = false, SessionStore? store})
+    : store = store ?? persistence.createSessionStore();
+
+  Future<void> _persist(String? value) {
+    final operation = _storage.then((_) => store.write(value));
+    // Keep ordering after a failed platform operation, but surface failure to
+    // the initiating login/logout rather than falling back to plaintext.
+    _storage = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<void> restore(String origin) async {
+    if (_restoredOrigin == origin) return;
+    final epoch = _epoch;
+    await _storage;
+    final saved = await store.read();
+    if (epoch != _epoch || credentialOrigin != origin) {
+      throw StaleSessionResponse();
+    }
+    if (saved != null) {
+      final record = jsonDecode(saved) as Map<String, dynamic>;
+      if (record['origin'] == origin) {
+        pendingLogout = record['logout'] == true;
+        pendingLogoutAll = record['all'] == true;
+        final cookie = record['cookie'];
+        if (!browser &&
+            origin.startsWith('https://') &&
+            cookie is String &&
+            RegExp(
+              r'^__Host-vorrat_session=[A-Za-z0-9_-]{43}$',
+            ).hasMatch(cookie)) {
+          _cookie = cookie;
+        }
+      } else {
+        await _persist(null);
+      }
+    }
+    _restoredOrigin = origin;
+  }
+
+  Future<void> remember() => _persist(
+    jsonEncode({
+      'origin': credentialOrigin,
+      'logout': pendingLogout,
+      'all': pendingLogoutAll,
+      if (!browser &&
+          credentialOrigin?.startsWith('https://') == true &&
+          _cookie?.startsWith('__Host-') == true)
+        'cookie': _cookie,
+    }),
+  );
+
+  Future<void> markLogout({bool all = false}) {
+    pendingLogout = true;
+    pendingLogoutAll = all;
+    final saved = remember();
+    _epoch++;
+    _cookie = null;
+    csrfToken = null;
+    _restoredOrigin = null;
+    return saved;
+  }
 
   Map<String, String> get sessionHeaders {
     final headers = <String, String>{};
@@ -35,6 +106,10 @@ class SessionClient extends http.BaseClient {
     _epoch++;
     csrfToken = null;
     _cookie = null;
+    pendingLogout = false;
+    pendingLogoutAll = false;
+    _restoredOrigin = null;
+    _persist(null);
   }
 
   @override
@@ -44,6 +119,8 @@ class SessionClient extends http.BaseClient {
     final uri = Uri.base.resolveUri(request.url);
     final trusted =
         uri.hasScheme &&
+        uri.userInfo.isEmpty &&
+        uri.fragment.isEmpty &&
         ['http', 'https'].contains(uri.scheme) &&
         uri.origin == credentialOrigin;
     if (trusted) {
@@ -72,6 +149,8 @@ class SessionClient extends http.BaseClient {
         ).firstMatch(cookie);
         if (match != null) {
           _cookie = match[2]!.isEmpty ? null : '${match[1]}=${match[2]}';
+          await remember();
+          if (!current()) throw StaleSessionResponse();
         }
       }
     }

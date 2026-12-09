@@ -12,6 +12,11 @@ services:
       AUTH_DATABASE_URL: 'sqlite:////data/auth.db'
       UPLOADS_DIR: '/data/uploads'
       AUTH_COOKIE_SECURE: 'true'
+      # Persistent login (v2 feature): remove legacy AUTH_SESSION_HOURS /
+      # AUTH_IDLE_MINUTES overrides before upgrading; see persistent-login.md.
+      AUTH_SESSION_IDLE_DAYS: '30'
+      AUTH_SESSION_ABSOLUTE_DAYS: '0'
+      AUTH_SESSION_RENEW_SECONDS: '60'
       TRUSTED_HOSTS: '["${VORRAT_PUBLIC_HOST:?Set the HTTPS hostname}","localhost","127.0.0.1"]'
       PUBLIC_ORIGIN: 'https://${VORRAT_PUBLIC_HOST}'
       TRUSTED_PROXY_IPS: '${VORRAT_TRUSTED_PROXIES:?Set verified literal proxy IPs/CIDRs as JSON; no wildcard}'

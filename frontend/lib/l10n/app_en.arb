@@ -1,4 +1,6 @@
 {
+  "authConnectionRequired": "Connect to the server to verify your session. Your sign-in has been retained.",
+  "authRetry": "Retry",
   "integrationTokens": "Integration tokens",
   "tokenCreate": "Create token",
   "tokenName": "Descriptive name",

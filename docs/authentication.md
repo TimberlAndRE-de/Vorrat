@@ -55,7 +55,9 @@ must be outside the uploads directory and separate from the inventory database.
 The server fails startup if initialization fails or these invariants fail.
 The original unversioned schema is identity v1. Issue #2 migrates it atomically
 to explicit identity schema v2, adding hashed integration tokens and preserving
-existing users/sessions. Future schema versions must migrate independently of
+existing users/sessions. Issue #20 adds identity schema v3 with a non-destructive
+legacy/persistent session marker; users, password hashes, permissions, token rows
+and inventory are preserved. See [persistent-login migration](persistent-login.md). Future schema versions must migrate independently of
 external offline recovery and are rejected by older applications.
 
 Inventory remains in /data/vorrat.db and photos in /data/uploads. The existing
@@ -69,7 +71,7 @@ Keep the entire /data volume persistent. Never delete auth.db to bypass login.
 
 A successful login mints a fresh 256-bit opaque random token; an existing cookie
 is never adopted. Only its SHA-256 digest is stored, along with user ID, a random
-per-session CSRF token, creation time, last activity and absolute expiry. Session tokens
+per-session CSRF token, creation time, last activity, expiration and policy marker. Session tokens
 are never accepted in query strings or returned as JSON. At most ten sessions
 per account are retained; expired sessions are cleaned during login.
 
@@ -88,14 +90,17 @@ no external origins; AUTH_ALLOWED_ORIGINS accepts only explicit HTTP(S) origins
 with no wildcard, credentials or path. SameSite=Strict intentionally does not
 support cross-site web clients; use same-origin hosting (or same-site dev ports).
 
-Sessions expire after 12 hours absolutely and 30 minutes idle by default,
-configurable with bounded AUTH_SESSION_HOURS and AUTH_IDLE_MINUTES. Last activity
-writes are coalesced to at most once per minute; absolute expiry never slides.
-Every request checks current account status and the server-side session row.
-Logout deletes the current session; logout-all deletes every session for that
-account. Sessions survive an ordinary server restart. Already authorized requests
-may finish while another request logs out; issue #3 must coordinate in-flight
-inventory work. No refresh token or stateless JWT is used.
+Persistent sessions now default to **30 days of inactivity** and no short fixed
+absolute limit. Persistent cookies survive browser/PWA restarts; the server row
+remains authoritative. Only CSRF-protected `POST /api/auth/activity`, emitted for
+foreground pointer/keyboard interaction, renews the deadline. GET session probes,
+health/static/media reads and background polling never renew. Writes/cookie
+refreshes are coalesced (60 seconds by default). Logout, logout-all, account
+changes, password changes, CLI revocation and offline recovery revocation remain
+effective; renewal rechecks the live session/account under a SQLite write lock
+and cannot recreate a deleted or expired session. Optional absolute limits,
+legacy configuration migration, storage/rotation tradeoffs and exact Compose
+changes are documented in [persistent-login.md](persistent-login.md).
 
 ## Login throttling and failures
 
@@ -127,14 +132,17 @@ including failures and media, use private, no-store and Vary: Cookie, Origin.
 The Flutter app restores browser sessions before rendering inventory, resets
 navigation and inventory state on identity loss, and localizes login/account
 management and authentication errors in German and English. Its credentialed
-client sends CSRF for JSON, CSV and multipart requests. Native cookies exist only
-in memory; app restart requires sign-in. Web cookies remain HttpOnly. Protected
+client sends CSRF for JSON, CSV and multipart requests. Android/iOS credentials
+use platform-backed encrypted storage, bound to the exact HTTPS origin; desktop
+credentials remain memory-only. Web cookies remain HttpOnly. Protected
 images and downloads use the same client, avoiding unauthenticated external
 browser launches. External product images use a separate credential-free fetch;
 credentials are bound to an exact scheme/host/port. Redirects on credentialed
 requests are disabled. Late login responses cannot reinstate a prior identity
-after a server change. Local scan history/queue remain device-wide household
-state, not personal activity; per-user activity is a later release feature.
+after a server change. Scan history/queue are isolated by server origin and
+account ID, hidden while authentication is unverified, and restored only after
+server validation. Unattributed legacy cache keys remain stored but are not
+exposed to a new identity. No personal inventory or media ownership is introduced.
 
 Issue #2 should introduce a separate scoped, hashed, revocable integration-token
 validator and explicit route permissions. Bearer integration headers now use the explicit read-only scopes documented
