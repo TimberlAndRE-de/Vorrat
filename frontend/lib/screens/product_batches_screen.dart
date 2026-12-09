@@ -408,7 +408,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
       leading: statusDot(context, item.status),
       title: Row(children: [Expanded(child: Text(formatAmount(item.amount))),
         IconButton(tooltip: l10n.batchPhotos, icon: const Icon(Icons.photo_library_outlined),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid)))),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid, productUuid: item.productUuid)))),
       ]),
       subtitle: Text([
         if (item.locationName != null) item.locationName!,

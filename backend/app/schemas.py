@@ -71,6 +71,7 @@ class ProductRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    product_uuid: str
     barcode: str | None
     extra_barcodes: list[str]
     name: str
@@ -131,6 +132,7 @@ class StockEntryRead(BaseModel):
 
     id: int
     batch_uuid: str
+    product_uuid: str
     product_id: int
     location_id: int | None
     amount: float

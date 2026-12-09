@@ -53,7 +53,7 @@ class PhotoApi extends ApiClient {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> legacyPhotos(int product) async => [];
+  Future<List<Map<String, dynamic>>> legacyPhotos(int product, {String? owner}) async => [];
   @override
   Future<Uint8List> loadImage(String url) async => labelFixture;
   @override

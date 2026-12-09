@@ -14,6 +14,10 @@ def upgrade():
     bind = op.get_bind()
     if bind.dialect.name == 'sqlite' and not bind.connection.driver_connection.in_transaction:
         bind.exec_driver_sql('BEGIN IMMEDIATE')
+    op.add_column('products', sa.Column('product_uuid', sa.String(36)))
+    for (identifier,) in bind.execute(sa.text('SELECT id FROM products')):
+        bind.execute(sa.text('UPDATE products SET product_uuid=:uuid WHERE id=:id'), {'uuid':str(uuid.uuid4()), 'id':identifier})
+    op.create_index('ix_products_product_uuid', 'products', ['product_uuid'], unique=True)
     op.add_column('stock_entries', sa.Column('batch_uuid', sa.String(36)))
     for (identifier,) in bind.execute(sa.text('SELECT id FROM stock_entries')):
         bind.execute(sa.text('UPDATE stock_entries SET batch_uuid=:uuid WHERE id=:id'), {'uuid':str(uuid.uuid4()), 'id':identifier})
@@ -33,10 +37,12 @@ def upgrade():
     legacy = op.create_table('legacy_product_images',
         sa.Column('id', sa.String(64), primary_key=True),
         sa.Column('product_id', sa.Integer(), nullable=False),
+        sa.Column('product_uuid', sa.String(36)),
         sa.Column('product_name', sa.String(), nullable=False),
         sa.Column('reference', sa.String(), nullable=False))
     op.create_index('ix_legacy_product_images_product_id', 'legacy_product_images', ['product_id'])
-    for row in bind.execute(sa.text('SELECT id,name,image_url FROM products WHERE image_url IS NOT NULL')).mappings():
+    op.create_index('ix_legacy_product_images_product_uuid', 'legacy_product_images', ['product_uuid'])
+    for row in bind.execute(sa.text('SELECT id,name,image_url,product_uuid FROM products WHERE image_url IS NOT NULL')).mappings():
         try:
             url = urlsplit(row['image_url'])
             off = url.scheme == 'https' and url.hostname == 'images.openfoodfacts.org' and not url.username and not url.password and url.port in (None, 443)
@@ -45,7 +51,7 @@ def upgrade():
         # Local caches have no reliable source provenance in the old schema.
         if off:
             continue
-        bind.execute(legacy.insert().values(id='legacy-'+str(row['id']), product_id=row['id'], product_name=row['name'], reference=row['image_url']))
+        bind.execute(legacy.insert().values(id='legacy-'+str(row['id']), product_id=row['id'], product_uuid=row['product_uuid'], product_name=row['name'], reference=row['image_url']))
         bind.execute(sa.text('UPDATE products SET image_url=NULL WHERE id=:id'), {'id': row['id']})
 
 

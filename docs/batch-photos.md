@@ -117,6 +117,26 @@ run by development/CI.
 
 ## Legacy migration and rollback
 
+Review correction A1 adds immutable product UUIDs. Fresh `d820260001` migrations
+capture each legacy image's UUID at the original migration boundary. Additive
+revision `d820260002` also accepts previous review builds: it backfills current
+product lifetimes but leaves previously unbound legacy rows unassigned, because
+numeric IDs may already have been reused. Those files/rows remain protected for
+offline operator recovery, never guessed into the normal chooser. Choosers bind
+to product UUID and legacy assignment validates the batch product UUID under the
+writer lock. Deletion or merge does not transfer a legacy UUID to a new product
+lifetime; existing batch attachments continue to follow their documented lifecycle.
+
+OFF cache reclamation is deliberately deferred (review A2). The historical and
+current cache writer uses the same filename scheme as ambiguous custom images,
+and no durable per-file source ledger survives replacement/deletion. Even a
+currently known OFF URL does not prove that an arbitrary unreferenced filename
+was fetched after migration. The offline reconciler therefore quarantines only
+its recognized batch-photo files, preserving every legacy/product reference;
+it never sweeps old OFF-looking filenames. Monitor volume growth. Safe future
+cache reclamation needs a durable provenance/digest registry before files become
+unreferenced; no automatic destructive cleanup is introduced in this PR.
+
 Old local product uploads and OFF caches share the same filename scheme and have
 no reliable provenance marker. They are **all conservatively preserved** in
 `legacy_product_images`, and removed only from master display. No file is deleted,

@@ -153,7 +153,7 @@ def test_explicit_legacy_assignment_copies_without_reassigning_original(client, 
     product, entry = stock(client)
     (tmp_path/'uploads/old.png').write_bytes(PNG_BYTES)
     with Session(db_engine) as db:
-        db.add(LegacyProductImage(id='legacy-1',product_id=product['id'],product_name='Old name',reference='/uploads/old.png')); db.commit()
+        db.add(LegacyProductImage(id='legacy-1',product_id=product['id'],product_uuid=product['product_uuid'],product_name='Old name',reference='/uploads/old.png')); db.commit()
     legacy = client.get('/api/legacy-product-images',params={'product_id':product['id']}).json()
     assert legacy[0]['available'] is True
     assert client.get(legacy[0]['url']).content == PNG_BYTES
@@ -271,3 +271,59 @@ def test_collection_read_pins_batch_uuid_even_if_id_reused_between_queries(clien
     # before a writer committed its deletion/replacement and new photo.
     monkeypatch.setattr(routes, 'entry_or_404', lambda *_: SimpleNamespace(batch_uuid=entry['batch_uuid']))
     assert client.get(f"/api/stock/{entry['id']}/photos").json() == []
+
+
+def test_legacy_provenance_survives_numeric_product_reuse_and_rejects_cross_product(client, db_engine, tmp_path):
+    from sqlalchemy.orm import Session
+    product, entry = stock(client)
+    original = tmp_path/'uploads/legacy-lifetime.png'; original.write_bytes(PNG_BYTES)
+    with Session(db_engine) as db:
+        db.add(LegacyProductImage(id='legacy-lifetime', product_id=product['id'], product_uuid=product['product_uuid'],
+            product_name=product['name'], reference='/uploads/legacy-lifetime.png')); db.commit()
+    other, other_entry = stock(client, client.post('/api/products', json={'name':'Other'}).json())
+    assert client.post(f"/api/stock/{other_entry['id']}/photos/from-legacy",json={'legacy_id':'legacy-lifetime'}).status_code == 409
+    assert client.post(f"/api/stock/{entry['id']}/photos/from-legacy",json={'legacy_id':'legacy-lifetime'}).status_code == 201
+    assert client.delete(f"/api/stock/{entry['id']}").status_code == 204
+    assert client.delete(f"/api/products/{product['id']}").status_code == 204
+    # Remove the higher ID too, so SQLite actually recycles the original ID.
+    assert client.delete(f"/api/stock/{other_entry['id']}").status_code == 204
+    assert client.delete(f"/api/products/{other['id']}").status_code == 204
+    replacement, batch = stock(client)
+    assert replacement['id'] == product['id'] and replacement['product_uuid'] != product['product_uuid']
+    assert client.get('/api/legacy-product-images',params={'product_id':replacement['id'],'product_uuid':replacement['product_uuid']}).json() == []
+    assert client.get('/api/legacy-product-images',params={'product_id':replacement['id'],'product_uuid':product['product_uuid']}).status_code == 409
+    assert client.post(f"/api/stock/{batch['id']}/photos/from-legacy",json={'legacy_id':'legacy-lifetime'}).status_code == 409
+    assert original.read_bytes() == PNG_BYTES
+    assert client.get('/api/legacy-product-images/legacy-lifetime/image').content == PNG_BYTES
+
+
+def test_product_merge_preserves_but_does_not_invent_legacy_provenance(client, db_engine, tmp_path):
+    from sqlalchemy.orm import Session
+    product, entry = stock(client)
+    keeper = client.post('/api/products',json={'name':'Keeper'}).json()
+    original=tmp_path/'uploads/merge-legacy.png';original.write_bytes(PNG_BYTES)
+    with Session(db_engine) as db:
+        db.add(LegacyProductImage(id='legacy-merge',product_id=product['id'],product_uuid=product['product_uuid'],product_name=product['name'],reference='/uploads/merge-legacy.png'));db.commit()
+    assert client.post(f"/api/products/{product['id']}/merge",json={'into_product_id':keeper['id']}).status_code == 200
+    assert client.get('/api/legacy-product-images',params={'product_id':keeper['id']}).json() == []
+    assert client.post(f"/api/stock/{entry['id']}/photos/from-legacy",json={'legacy_id':'legacy-merge'}).status_code == 409
+    assert original.read_bytes() == PNG_BYTES
+
+
+def test_prior_review_schema_migration_keeps_ambiguous_provenance_unbound(tmp_path):
+    import sqlite3
+    from alembic import command
+    from alembic.config import Config
+    config=Config(str(Path(__file__).resolve().parents[1]/'alembic.ini'))
+    path=tmp_path/'review.db';config.attributes['db_url']='sqlite:///'+str(path)
+    command.upgrade(config,'d820260001')
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO products(id,name,quantity_unit,product_uuid) VALUES(1,'Current reused product','pcs','current')")
+        db.execute("INSERT INTO legacy_product_images(id,product_id,product_name,reference) VALUES('legacy-1',1,'Deleted original','/uploads/original.png')")
+        db.execute('DROP INDEX ix_products_product_uuid');db.execute('ALTER TABLE products DROP COLUMN product_uuid')
+        db.execute('DROP INDEX ix_legacy_product_images_product_uuid');db.execute('ALTER TABLE legacy_product_images DROP COLUMN product_uuid')
+    command.upgrade(config,'head');command.upgrade(config,'head')
+    with sqlite3.connect(path) as db:
+        assert len(db.execute('SELECT product_uuid FROM products').fetchone()[0])==36
+        assert db.execute('SELECT product_uuid,reference FROM legacy_product_images').fetchone()==(None,'/uploads/original.png')
+        assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'

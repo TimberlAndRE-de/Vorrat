@@ -12,6 +12,7 @@ class BatchPhotosScreen extends StatefulWidget {
   final int stockId, productId;
   final Uint8List? scanFrame;
   final String? batchUuid;
+  final String? productUuid;
   final Future<XFile?> Function(ImageSource?)? picker;
   const BatchPhotosScreen({
     super.key,
@@ -19,6 +20,7 @@ class BatchPhotosScreen extends StatefulWidget {
     required this.productId,
     this.scanFrame,
     this.batchUuid,
+    this.productUuid,
     this.picker,
   });
   @override
@@ -59,7 +61,7 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
     final api = context.read<ApiClient>();
     try {
       final photos = await api.batchPhotos(widget.stockId, owner: widget.batchUuid);
-      final legacy = await api.legacyPhotos(widget.productId);
+      final legacy = await api.legacyPhotos(widget.productId, owner: widget.productUuid);
       if (_current) {
         setState(() {
           _photos = photos;

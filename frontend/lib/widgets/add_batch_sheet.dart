@@ -153,7 +153,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
         final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
         if (widget.scanFrame == null) await api.addStock(values);
         if (mounted && widget.scanFrame != null) {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, scanFrame: widget.scanFrame)));
+          await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, scanFrame: widget.scanFrame)));
         }
       } else {
         await api.updateStock(entry.id, payload);

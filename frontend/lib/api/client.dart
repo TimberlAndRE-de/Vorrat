@@ -862,7 +862,7 @@ class ApiClient extends ChangeNotifier {
 
   Future<List<Map<String, dynamic>>> batchPhotos(int id, {String? owner}) async => (jsonDecode((await _request(() => _transport.get(_uri('/api/stock/$id/photos'), headers: {'X-Vorrat-Batch': ?owner}).timeout(_timeout))).body) as List).cast<Map<String, dynamic>>();
   Future<void> deleteBatchPhoto(int id, String photo, {String? owner}) async { await _request(() => _transport.delete(_uri('/api/stock/$id/photos/$photo'), headers: {'X-Vorrat-Batch': ?owner}).timeout(_timeout)); }
-  Future<List<Map<String, dynamic>>> legacyPhotos(int product) async => (jsonDecode((await _get('/api/legacy-product-images', {'product_id': '$product'})).body) as List).cast<Map<String, dynamic>>();
+  Future<List<Map<String, dynamic>>> legacyPhotos(int product, {String? owner}) async => (jsonDecode((await _get('/api/legacy-product-images', {'product_id': '$product', 'product_uuid': ?owner})).body) as List).cast<Map<String, dynamic>>();
   Future<void> assignLegacyPhoto(int id, String legacy, {String? owner}) async { await _request(() => _transport.post(_uri('/api/stock/$id/photos/from-legacy'), headers: {'content-type': 'application/json', 'X-Vorrat-Batch': ?owner}, body: jsonEncode({'legacy_id': legacy})).timeout(_timeout)); }
 
   /// Resolves a possibly-relative `image_url` (a locally uploaded photo,

@@ -31,6 +31,7 @@ class Product(Base):
     __tablename__ = "products"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    product_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
     barcode: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String)
     image_url: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -146,6 +147,10 @@ class StockEntry(Base):
     product: Mapped[Product] = relationship()
     location: Mapped[Location | None] = relationship()
 
+    @property
+    def product_uuid(self):
+        return self.product.product_uuid
+
 
 class BatchPhoto(Base):
     __tablename__ = 'batch_photos'
@@ -166,6 +171,7 @@ class LegacyProductImage(Base):
     __tablename__ = 'legacy_product_images'
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     product_id: Mapped[int] = mapped_column(Integer, index=True)
+    product_uuid: Mapped[str | None] = mapped_column(String(36), index=True)
     product_name: Mapped[str] = mapped_column(String)
     reference: Mapped[str] = mapped_column(String)
 

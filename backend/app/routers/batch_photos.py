@@ -1,5 +1,6 @@
 from typing import Literal
 from pathlib import Path
+from uuid import UUID
 import re
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Request
@@ -10,7 +11,7 @@ from sqlalchemy import select
 
 from app import batch_photos as media
 from app.activity import inventory_session, record
-from app.models import BatchPhoto, LegacyProductImage, StockEntry
+from app.models import BatchPhoto, LegacyProductImage, StockEntry, Product
 from app.config import settings
 from app.media import EXTENSIONS
 
@@ -78,10 +79,14 @@ def remove(stock_id: int, photo_id: str, request: Request, db=Depends(inventory_
 
 
 @router.get('/api/legacy-product-images')
-def legacy(product_id: int, db=Depends(inventory_session)):
+def legacy(product_id: int, product_uuid: UUID | None = None, db=Depends(inventory_session)):
+    product = db.get(Product, product_id)
+    if not product or (product_uuid is not None and str(product_uuid) != product.product_uuid):
+        raise HTTPException(409, 'product_identity_changed')
     return [{'id': p.id, 'product_name': p.product_name, 'available': bool(re.fullmatch(r'/uploads/[A-Za-z0-9_.-]+\.(?:png|jpg|jpeg|gif|webp)', p.reference)),
              'url': '/api/legacy-product-images/'+p.id+'/image'}
-            for p in db.scalars(select(LegacyProductImage).where(LegacyProductImage.product_id == product_id).limit(100))]
+            for p in db.scalars(select(LegacyProductImage).join(Product, Product.product_uuid == LegacyProductImage.product_uuid).where(
+                Product.id == product_id, LegacyProductImage.product_uuid == product.product_uuid).limit(100))]
 
 
 def legacy_bytes(row):
@@ -106,5 +111,8 @@ class LegacyAssignment(BaseModel):
 @router.post('/api/stock/{stock_id}/photos/from-legacy', status_code=201)
 def assign(stock_id: int, body: LegacyAssignment, request: Request, db=Depends(inventory_session)):
     entry = entry_or_404(db, stock_id, request)
-    data, mime = legacy_bytes(db.get(LegacyProductImage, body.legacy_id))
+    row = db.get(LegacyProductImage, body.legacy_id)
+    if not row or row.product_uuid is None or row.product_uuid != entry.product.product_uuid:
+        raise HTTPException(409, 'legacy_product_identity_mismatch')
+    data, mime = legacy_bytes(row)
     return public(media.create(db, entry, data, mime, source='legacy_assignment'))
