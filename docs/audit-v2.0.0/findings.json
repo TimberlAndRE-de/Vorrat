@@ -1,0 +1,789 @@
+{
+  "schema_version": 1,
+  "repository": "TimberlAndRE-de/Vorrat",
+  "baseline_commit": "971d723280dd0f15515ed4c1a03e0c60b933fc0c",
+  "audit_date": "2026-12-09",
+  "application_version": "1.3.1",
+  "release_recommendation": "NO-GO",
+  "severity_definitions": {
+    "Critical": "Immediate compromise, severe data loss or fundamental release blocker",
+    "High": "Serious defect/security weakness or significant integrity risk",
+    "Medium": "Meaningful functional, reliability, performance or usability problem",
+    "Low": "Limited impact or maintainability/hardening concern",
+    "Informational": "Observation/optional improvement"
+  },
+  "hypotheses_are_not_confirmed_findings": true,
+  "findings": [
+    {
+      "id": "TECH-001",
+      "title": "Stale numeric-ID writes can change a replacement batch or undo another consumption",
+      "severity": "High",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Stock mutations, product lifetimes, Undo and concurrent editing",
+      "locations": [
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 605,
+          "anchor": "def update_stock("
+        },
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 634,
+          "anchor": "def consume_stock("
+        },
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 649,
+          "anchor": "def undo_consume("
+        },
+        {
+          "path": "backend/app/models.py",
+          "line": 253,
+          "anchor": "class ConsumptionLog"
+        },
+        {
+          "path": "frontend/lib/state/stock_provider.dart",
+          "line": 355,
+          "anchor": "Future<void> delete(int id)"
+        }
+      ],
+      "description": "Stock PATCH/consume/delete and Undo identify their target by recyclable integer only. The batch UUID already used by OCR/photo flows is not enforced by ordinary stock mutations, even when supplied as a header. A stale absolute amount also overwrites a concurrent consumption of the same lifetime. Serialized writers prevent simultaneous SQL corruption but cannot validate stale client intent.",
+      "evidence": [
+        "evidence/reproductions.jsonl: stale_batch_patch, stale_batch_consume, stale_batch_delete, stale_undo, lost_update"
+      ],
+      "reproduction_steps": [
+        "Create a batch, retain its ID/UUID, consume it completely, then create another product/batch; SQLite reuses the batch integer.",
+        "PATCH/consume/delete using the old integer and old X-Vorrat-Batch header: the replacement is modified.",
+        "Consume, Undo, consume the restored portion, then retry the original Undo ID: the new consumption is undone.",
+        "Separately load amount 2, consume 1 from another client, then save an old form containing amount 2."
+      ],
+      "expected_behavior": "Reject replaced lifetimes and conflicting snapshots; a retry must not affect a different operation.",
+      "actual_behavior": "Replacement PATCH returns 200 with amount 9; stale consume returns 200; stale delete returns 204. Reused Undo ID returns 201. The stale form changes remaining quantity 1 back to 2.",
+      "impact": "Unintended consumption, removal or resurrection of another household item and incorrect audit intent. This is an authorized shared-household integrity defect, not unauthorized cross-household access.",
+      "recommended_remediation": [
+        "Require stable lifetime assertions for ordinary single/bulk product and stock mutations, not only media/OCR.",
+        "Use a non-recycled Undo operation identity and explicit replay semantics.",
+        "Add an optimistic revision/expected-state precondition for absolute quantity edits; reject conflicts with a refresh/review path."
+      ],
+      "suggested_regression_tests": [
+        "Recycled IDs for PATCH/consume/delete/bulk/Undo and stale product actions.",
+        "Two-client edit/consume races and retries after a lost response; preserve atomic activity and photo ownership."
+      ],
+      "estimated_effort": "2–4 development days plus concurrency/UI regression review",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        6,
+        8,
+        7
+      ]
+    },
+    {
+      "id": "TECH-002",
+      "title": "Merges and unit edits reinterpret stock quantities without conversion",
+      "severity": "High",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Products, stock totals, prices and Undo",
+      "locations": [
+        {
+          "path": "backend/app/routers/products.py",
+          "line": 436,
+          "anchor": "for model in (StockEntry"
+        },
+        {
+          "path": "backend/app/routers/products.py",
+          "line": 309,
+          "anchor": "setattr(product, key, value)"
+        },
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 649,
+          "anchor": "def undo_consume("
+        }
+      ],
+      "description": "A merge repoints stock to the keeper without checking quantity_unit. Live stock has no unit snapshot, and an ordinary product unit edit re-labels all remaining quantities. Undo reconstructs an old amount against the current product unit, despite the consumption log retaining the original unit.",
+      "evidence": [
+        "evidence/reproductions.jsonl: merge_units, unit_edit_and_undo"
+      ],
+      "reproduction_steps": [
+        "Create 2 kg for one product and 3 pcs for another, then merge the first into the second.",
+        "Separately consume 1 kg from 2 kg, change the product unit to pcs, then Undo."
+      ],
+      "expected_behavior": "Require compatible units or an explicitly reviewed conversion that consistently adjusts quantities, per-unit prices and thresholds; preserve Undo semantics.",
+      "actual_behavior": "Merge returns 200 and displays 5 pcs. The unit-edit/Undo sequence displays 2 pcs without any conversion or warning.",
+      "impact": "Inventory totals, low-stock conditions, costs and restored stock can silently acquire the wrong physical meaning.",
+      "recommended_remediation": [
+        "Reject incompatible-unit merges by default.",
+        "Define an explicit unit-correction/conversion policy for existing stock and outstanding Undo records; validate all affected values atomically."
+      ],
+      "suggested_regression_tests": [
+        "kg/pcs rejection; deliberate kg/g conversion if supported; price/threshold conversion; unit edit with live stock and pending Undo."
+      ],
+      "estimated_effort": "1–3 days for rejection/preconditions; explicit conversion needs a separate design",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7,
+        6,
+        8
+      ]
+    },
+    {
+      "id": "TECH-003",
+      "title": "CSV export/import loses use-by date semantics",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Stock CSV contract",
+      "locations": [
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 162,
+          "anchor": "def export_stock_csv("
+        },
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 307,
+          "anchor": "def _import_stock_csv_sync("
+        },
+        {
+          "path": "backend/app/schemas.py",
+          "line": 110,
+          "anchor": "expiry_kind: Literal"
+        }
+      ],
+      "description": "The stock CSV preserves the printed date and opened state but omits expiry_kind. Reimport of a use_by batch silently defaults to best_before. This is an inherited CSV feature interacting with the new date-kind feature.",
+      "evidence": [
+        "evidence/reproductions.jsonl: csv_date_kind"
+      ],
+      "reproduction_steps": [
+        "Set a batch date to 2028-02-29 and kind use_by.",
+        "Export stock CSV and import that file into an isolated copy or fresh fixture.",
+        "Compare the imported date and kind."
+      ],
+      "expected_behavior": "Round-trip both date and kind; legacy files without the new column may retain a documented compatible default.",
+      "actual_behavior": "The CSV has no expiry_kind column; the imported row is best_before while the original is use_by.",
+      "impact": "A safety-relevant label distinction is silently weakened during a legitimate CSV transfer. CSV remains export/import, not a backup format.",
+      "recommended_remediation": [
+        "Add a validated optional expiry_kind column to export/import; retain old-file compatibility and reject unknown nonempty kinds."
+      ],
+      "suggested_regression_tests": [
+        "Round-trip best_before/use_by/expiration/unknown, opened shelf-life and legacy CSVs, including failed-row/transaction behavior."
+      ],
+      "estimated_effort": "0.5–1 day",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7,
+        3
+      ]
+    },
+    {
+      "id": "TECH-004",
+      "title": "Low-stock equality differs between notifications, statistics and shopping",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Shared low-stock policy",
+      "locations": [
+        {
+          "path": "backend/app/notifications.py",
+          "line": 47,
+          "anchor": "if amount>=product.low_stock_threshold"
+        },
+        {
+          "path": "backend/app/routers/stats.py",
+          "line": 31,
+          "anchor": ".having(func.coalesce"
+        },
+        {
+          "path": "frontend/lib/state/stock_provider.dart",
+          "line": 46,
+          "anchor": "totalAmount <= lowStockThreshold"
+        }
+      ],
+      "description": "Existing statistics, grouped UI and add-low-stock use amount <= threshold; notification conditions use amount < threshold. The same saved setting therefore produces contradictory results across everyday and n8n workflows.",
+      "evidence": [
+        "evidence/reproductions.jsonl: threshold_equality"
+      ],
+      "reproduction_steps": [
+        "Set stock amount and low-stock threshold both to 2.",
+        "Enable household/personal notifications.",
+        "Read statistics/feed and invoke add-low-stock."
+      ],
+      "expected_behavior": "One explicitly defined boundary policy reused consistently, or a clearly separate user-visible setting.",
+      "actual_behavior": "Statistics reports one low-stock product and shopping queues it; the notification feed is empty.",
+      "impact": "Users see a low-stock warning but scheduled notification delivery omits it at the boundary.",
+      "recommended_remediation": [
+        "Choose/document the intended equality policy and share it across statistics, shopping, notification and frontend grouping."
+      ],
+      "suggested_regression_tests": [
+        "Below/equal/above threshold, zero stock, decimal quantities and all read/summary/shopping consumers; keep rearming/ack tests intact."
+      ],
+      "estimated_effort": "0.5–1 day",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7
+      ]
+    },
+    {
+      "id": "TECH-005",
+      "title": "Remote product-image retrieval holds the inventory writer reservation",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Product save, SQLite contention, OFF image caching",
+      "locations": [
+        {
+          "path": "backend/app/activity.py",
+          "line": 35,
+          "anchor": "db.execute(text('BEGIN IMMEDIATE'))"
+        },
+        {
+          "path": "backend/app/routers/products.py",
+          "line": 286,
+          "anchor": "product.image_url = _cache_remote_image"
+        },
+        {
+          "path": "backend/app/routers/products.py",
+          "line": 102,
+          "anchor": "def _stream_remote("
+        }
+      ],
+      "description": "The inventory dependency acquires BEGIN IMMEDIATE before create/update reads. Product saving then performs DNS, redirects, network reads and image validation before committing. The fetch has per-I/O timeouts, not one total wall deadline, so external delay occupies the household-wide writer slot.",
+      "evidence": [
+        "evidence/reproductions.jsonl: remote_image_writer_lock; controlled paused fetch rejects a separate SQLite writer after approximately 0.1 s"
+      ],
+      "reproduction_steps": [
+        "Use the supplied file-backed SQLite probe with a barrier in the remote-image fetch.",
+        "While saving is paused in the fetch, attempt BEGIN IMMEDIATE on a separate connection."
+      ],
+      "expected_behavior": "Network/decode work should finish before taking the shared writer lock; revalidate identity/state once the lock is acquired.",
+      "actual_behavior": "The unrelated writer receives database-is-locked while the remote fetch is paused. OCR correctly avoids this reservation; product images do not.",
+      "impact": "A slow CDN can stall corrections, consumption, uploads and household activity writes; after the configured 15-second database wait other mutations can fail busy.",
+      "recommended_remediation": [
+        "Stage a bounded image fetch outside the inventory write transaction, then recheck product UUID/version and commit metadata/files safely.",
+        "Add a total fetch deadline and preserve uncertain-commit/orphan safety."
+      ],
+      "suggested_regression_tests": [
+        "Slow/dripping controlled response plus simultaneous consume/correction, stale product after fetch, disk failure and uncertain commit."
+      ],
+      "estimated_effort": "1–2 days",
+      "blocks_v2_0_0": false,
+      "related_issues": [
+        2,
+        8
+      ]
+    },
+    {
+      "id": "TECH-006",
+      "title": "Activity product filters conflate different product lifetimes",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Family activity history and filtering",
+      "locations": [
+        {
+          "path": "backend/app/routers/activity.py",
+          "line": 63,
+          "anchor": "group_by(Activity.product_id)"
+        },
+        {
+          "path": "backend/app/models.py",
+          "line": 300,
+          "anchor": "class HouseholdActivity"
+        }
+      ],
+      "description": "Activity snapshots preserve original names, but product filtering/options group solely by recyclable product_id. The newly added product UUID is not recorded on the ledger. Deleting and recreating a product can make its filter include unrelated old history.",
+      "evidence": [
+        "evidence/reproductions.jsonl: activity_lifetime"
+      ],
+      "reproduction_steps": [
+        "Create and delete Synthetic old lifetime with no stock.",
+        "Create Synthetic new lifetime; confirm the same integer and a different UUID.",
+        "Filter /api/activity by the new product ID and inspect product options."
+      ],
+      "expected_behavior": "Filter and label history by immutable product lifetime; uncertain old rows must not be assigned invented ownership.",
+      "actual_behavior": "The new-product filter contains both old and new names; options choose the latest snapshot per integer.",
+      "impact": "Misleading household history and investigation/export filters. Existing snapshots are retained; this does not change current stock.",
+      "recommended_remediation": [
+        "Record product lifetime identity in future ledger events and use it in filters/options; preserve historical uncertain rows conservatively.",
+        "Coordinate the stale-object work in TECH-001 without rewriting old attribution."
+      ],
+      "suggested_regression_tests": [
+        "Delete/reuse and merge-history filters; legacy events without provable lifetime; no actor UUID regression."
+      ],
+      "estimated_effort": "1–2 days including additive migration/API compatibility review",
+      "blocks_v2_0_0": false,
+      "related_issues": [
+        6,
+        8
+      ]
+    },
+    {
+      "id": "TECH-007",
+      "title": "Explicit null for required PATCH fields reaches database errors",
+      "severity": "Low",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Request validation and error contract",
+      "locations": [
+        {
+          "path": "backend/app/schemas.py",
+          "line": 43,
+          "anchor": "amount: float | None = Field(default=None"
+        },
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 617,
+          "anchor": "setattr(entry, key, value)"
+        }
+      ],
+      "description": "Optional PATCH models distinguish omitted fields with exclude_unset but also accept explicit null for nonnullable fields. For example amount:null is applied to StockEntry and fails the database constraint rather than being rejected as client input.",
+      "evidence": [
+        "evidence/reproductions.jsonl: null_amount"
+      ],
+      "reproduction_steps": [
+        "PATCH an existing /api/stock/{id} with JSON {\"amount\":null}."
+      ],
+      "expected_behavior": "Return a sanitized 422/400 without attempting an invalid write; retain legitimate nullable date/location clearing.",
+      "actual_behavior": "A database IntegrityError is raised (a live server returns 500). The transaction rolls back and the original amount remains intact.",
+      "impact": "Misleading server-error feedback and avoidable error logs; no data loss was demonstrated.",
+      "recommended_remediation": [
+        "Validate explicit null per field and audit analogous product/stock nonnullable updates; do not forbid null for intentionally clearable fields."
+      ],
+      "suggested_regression_tests": [
+        "Omitted versus null versus valid values for required and nullable fields, with unchanged inventory/activity after rejection."
+      ],
+      "estimated_effort": "0.5–1 day",
+      "blocks_v2_0_0": false,
+      "related_issues": []
+    },
+    {
+      "id": "TECH-008",
+      "title": "Limited stock reads load all rows; notification rearming produces N+1 SQL under a writer lock",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Larger-inventory performance and storage",
+      "locations": [
+        {
+          "path": "backend/app/routers/stock.py",
+          "line": 111,
+          "anchor": "for entry in query.all()"
+        },
+        {
+          "path": "backend/app/notifications.py",
+          "line": 66,
+          "anchor": "previous=db.scalar"
+        },
+        {
+          "path": "backend/app/notifications.py",
+          "line": 55,
+          "anchor": "db.execute(text('BEGIN IMMEDIATE'))"
+        }
+      ],
+      "description": "Stock pagination is applied after loading/sorting matching ORM objects. Product-filter query plans scan stock_entries without a product_id index. Notification synchronization queries each previous event separately when criteria change and holds BEGIN IMMEDIATE throughout.",
+      "evidence": [
+        "evidence/benchmarks.json: 100/1000/5000 batches, ORM load counts, statement counts, timings, query plans and allocated SQLite pages"
+      ],
+      "reproduction_steps": [
+        "Run evidence/benchmark.py offline in the pinned baseline image.",
+        "Compare limit=25 ORM rows loaded at each dataset size.",
+        "Change the shared expiry horizon after materializing events, then synchronize again."
+      ],
+      "expected_behavior": "Bound work in proportion to returned data where semantics allow; batch event updates and keep writer reservations short.",
+      "actual_behavior": "At 5000 batches, limit=25 still loads 5000 rows; horizon rearming executes 20,006 statements and takes about 4.8 s in the in-memory synthetic run. See raw measurements for exact timings.",
+      "impact": "Latency and contention grow with household size/history. This is measured runner behavior, not a NAS forecast; small datasets were fast.",
+      "recommended_remediation": [
+        "Profile SQL before changing pagination; preserve effective-expiry filtering/sorting when moving work into SQL.",
+        "Add justified stock foreign-key/filter indexes and batch previous-event reads/updates.",
+        "Set a measured NAS latency/storage budget; retain conservative archival policy rather than adding destructive cleanup."
+      ],
+      "suggested_regression_tests": [
+        "Correct pagination under opened shelf-life, query-count budgets, concurrent writer latency and large event-history/rearming benchmarks."
+      ],
+      "estimated_effort": "2–4 days for targeted query changes and performance regressions",
+      "blocks_v2_0_0": false,
+      "related_issues": [
+        7,
+        6,
+        8
+      ]
+    },
+    {
+      "id": "TECH-009",
+      "title": "Deleting an out-of-stock product silently removes its consumption history",
+      "severity": "High",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Destructive product deletion and historical reports",
+      "locations": [
+        {
+          "path": "backend/app/routers/products.py",
+          "line": 496,
+          "anchor": "db.query(ConsumptionLog).filter(ConsumptionLog.product_id == product_id).delete()"
+        },
+        {
+          "path": "frontend/lib/l10n/app_en.arb",
+          "line": 396,
+          "anchor": "\"deleteProductConfirm\""
+        }
+      ],
+      "description": "The backend deliberately bulk-deletes the product consumption log when deleting an empty product. The UI confirmation mentions deleting the product and blocking live stock, but does not disclose loss of consumption/waste history or outstanding Undo. Family activity remains, which can misleadingly suggest historical reports were preserved.",
+      "evidence": [
+        "evidence/reproductions.jsonl: product_delete_history"
+      ],
+      "reproduction_steps": [
+        "Consume/spoil the last 2 units of a product.",
+        "Verify its row appears in the consumption report.",
+        "Delete the now-empty product through the normal confirmed operation, then revisit the report/CSV."
+      ],
+      "expected_behavior": "Preserve historical reporting with a snapshot/tombstone, or obtain informed explicit approval for a clearly disclosed destructive history purge.",
+      "actual_behavior": "DELETE returns 204; consumption rows drop from 1 to 0. The regular confirmation does not mention history loss.",
+      "impact": "Irrecoverable report/export data loss without an external backup; past waste/usage totals change after ordinary catalog cleanup.",
+      "recommended_remediation": [
+        "Prefer retained historical snapshots or product tombstones with safe FK semantics.",
+        "If purge remains a product decision, disclose its exact effect, require explicit confirmation and offer export; obtain owner acceptance."
+      ],
+      "suggested_regression_tests": [
+        "Delete an exhausted product with used/spoiled logs and pending Undo; verify chosen retention/reporting policy, audit attribution and archived photo preservation."
+      ],
+      "estimated_effort": "1–3 days depending on retention policy/migration",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        6,
+        3
+      ]
+    },
+    {
+      "id": "SEC-001",
+      "title": "Open Food Facts JSON downloads have no application response-size or shape bound",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "External metadata trust boundary and availability",
+      "locations": [
+        {
+          "path": "backend/app/off_client.py",
+          "line": 136,
+          "anchor": "response = await _client.get"
+        },
+        {
+          "path": "backend/app/off_client.py",
+          "line": 174,
+          "anchor": "if data.get(\"status\")"
+        }
+      ],
+      "description": "OFF metadata uses a buffered HTTP GET followed by response.json(), without a byte cap or validated top-level/product shape. An unexpected JSON list raises AttributeError; oversized strings are accepted into transformed results. TLS and per-I/O timeouts do not provide a response-memory bound.",
+      "evidence": [
+        "evidence/reproductions.jsonl: off_untrusted_response; HTTPX MockTransport accepts a 2 MiB name and [] raises AttributeError"
+      ],
+      "reproduction_steps": [
+        "Use only the supplied controlled MockTransport fixture, not the public OFF service.",
+        "Return HTTP 200 with a 2 MiB product_name; then return a JSON array."
+      ],
+      "expected_behavior": "Cap decoded response bytes before buffering/parsing, validate expected types/field lengths and return a sanitized retryable failure when malformed.",
+      "actual_behavior": "The 2 MiB name is returned with no bound; a nonobject JSON response escapes as a server error.",
+      "impact": "Malformed or excessively large upstream responses can consume API memory, poison usability and cause failed scans. No SSRF, credential leak or third-party exploit was demonstrated; exploitation depends on upstream/transport content.",
+      "recommended_remediation": [
+        "Stream metadata with a strict decoded-byte and total-time budget, request only needed OFF fields and validate shape/types/finite numbers.",
+        "Treat malformed upstream content as unavailable rather than a durable unknown-product result."
+      ],
+      "suggested_regression_tests": [
+        "Oversized chunked/compressed bodies, nonobject JSON, malformed product fields, nonfinite amounts, timeout/retry behavior and no cached transport failure."
+      ],
+      "estimated_effort": "1 day",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        2,
+        7
+      ]
+    },
+    {
+      "id": "SEC-002",
+      "title": "Runtime and OCR worker run as root with resource limits but no privilege separation",
+      "severity": "Low",
+      "confidence": "High",
+      "status": "confirmed_hardening_gap",
+      "component": "Container hardening and OCR containment",
+      "locations": [
+        {
+          "path": "vorrat/Dockerfile",
+          "line": 31,
+          "anchor": "AS runtime"
+        },
+        {
+          "path": "backend/app/ocr_worker.py",
+          "line": 25,
+          "anchor": "os.execv(engine"
+        },
+        {
+          "path": "deploy/compose.production.example.yml",
+          "line": 4,
+          "anchor": "services:"
+        }
+      ],
+      "description": "The image has no USER instruction; an isolated id invocation confirms uid=0. OCR uses the same UID and mounted data access as the API. Its CPU/memory/file/concurrency limits are useful, but are not an OS filesystem/network sandbox. The example has no additional capability/no-new-privileges policy.",
+      "evidence": [
+        "evidence/environment.json: runtime_id and image.user",
+        "backend/app/ocr_worker.py and deploy/compose.production.example.yml source inspection"
+      ],
+      "reproduction_steps": [
+        "Inspect the baseline image Config.User and run id in a disposable network-disabled container.",
+        "Review OCR exec and inherited data permissions; no exploit payload is required or attempted."
+      ],
+      "expected_behavior": "A least-privilege runtime with explicitly writable data/temp paths and tested hardening settings, or a documented accepted containment model.",
+      "actual_behavior": "The actual process is uid=0; resource limits do not remove its access to identity/inventory files.",
+      "impact": "Conditional blast-radius concern if a native image/OCR/API dependency is compromised. This is a confirmed hardening gap, NOT a demonstrated RCE, host escape or auth bypass.",
+      "recommended_remediation": [
+        "Evaluate a nonroot UID/GID with preserved bind-mount ownership, reduced capabilities and no-new-privileges.",
+        "Test any read-only-root/tmpfs or worker separation proposal against Synology Engine 20.10.3, upgrades and recovery before adopting it."
+      ],
+      "suggested_regression_tests": [
+        "Startup migrations, auth.db modes, SQLite journals, photos/OCR/tmp and offline recovery under the chosen UID/GID and hardening flags."
+      ],
+      "estimated_effort": "1–2 days plus authorized physical ownership acceptance",
+      "blocks_v2_0_0": false,
+      "related_issues": [
+        2,
+        5
+      ]
+    },
+    {
+      "id": "UX-001",
+      "title": "Batch entry sheet overflows with a keyboard or landscape viewport",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Add/edit batch form and accessibility",
+      "locations": [
+        {
+          "path": "frontend/lib/widgets/add_batch_sheet.dart",
+          "line": 192,
+          "anchor": "child: Column("
+        },
+        {
+          "path": "frontend/lib/widgets/add_batch_sheet.dart",
+          "line": 54,
+          "anchor": "padding: EdgeInsets.only(bottom"
+        }
+      ],
+      "description": "The modal form uses a fixed non-scrollable Column while adding keyboard bottom padding. Location chips, OCR controls and date chips compete for constrained height. This affects the ordinary batch workflow rather than a cosmetic edge.",
+      "evidence": [
+        "evidence/ui-results.jsonl: batch-*-360x800-keyboard300, batch-*-390x844-keyboard300, batch-*-844x390",
+        "screenshots/batch-de-360x800-keyboard300.png",
+        "screenshots/batch-en-844x390.png"
+      ],
+      "reproduction_steps": [
+        "Open a batch form with the three supplied synthetic locations.",
+        "Simulate 360x800/390x844 with a 300px keyboard inset, or 844x390 landscape.",
+        "Inspect overflow and reachability of form actions."
+      ],
+      "expected_behavior": "All fields and actions remain scrollable/reachable with keyboard, orientation changes and larger text.",
+      "actual_behavior": "German 360x800 overflows by 104px; English by 48px; 390x844 by 4px; landscape by 110px. The test paints overflow stripes. Real keyboard/device behavior remains to be verified.",
+      "impact": "Clipped/occluded controls and a blocked everyday add/edit flow on constrained screens.",
+      "recommended_remediation": [
+        "Use a height-constrained scrollable form with keyboard-aware insets and reachable actions; preserve loading/confirmation behavior."
+      ],
+      "suggested_regression_tests": [
+        "Both languages, listed phone/tablet/desktop sizes, landscape, 300–380px keyboard insets, long names/locations and 200% text."
+      ],
+      "estimated_effort": "0.5–1 day",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7,
+        8
+      ]
+    },
+    {
+      "id": "UX-002",
+      "title": "Invalid or comma-decimal amount input silently saves quantity one",
+      "severity": "High",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "German/English batch and manual-product numeric input",
+      "locations": [
+        {
+          "path": "frontend/lib/widgets/add_batch_sheet.dart",
+          "line": 145,
+          "anchor": "final amount = double.tryParse"
+        },
+        {
+          "path": "frontend/lib/screens/product_detail_screen.dart",
+          "line": 186,
+          "anchor": "final amount = double.tryParse"
+        }
+      ],
+      "description": "Both save flows use double.tryParse(text) ?? 1 instead of validating submitted input. A common German decimal separator is not recognized. Invalid optional price input similarly becomes null, potentially clearing an edited price.",
+      "evidence": [
+        "evidence/ui-results.jsonl: quantity-de, quantity-en",
+        "screenshots/quantity-comma-de-1440x900.png",
+        "screenshots/quantity-comma-en-1440x900.png"
+      ],
+      "reproduction_steps": [
+        "Open the batch form in German or English.",
+        "Type 1,5 into Menge/Amount and submit.",
+        "Inspect the submitted API payload captured by the isolated fake client."
+      ],
+      "expected_behavior": "Accept the documented locale-aware decimal value or show an inline validation error without writing anything.",
+      "actual_behavior": "The actual widget submits amount=1.0, with no error. Source inspection confirms the same fallback in manual product entry.",
+      "impact": "Silent wrong inventory values in a normal household journey; repeated scanning, low-stock alerts and price totals can be wrong.",
+      "recommended_remediation": [
+        "Use a shared locale-aware numeric parser and Form validation; do not substitute a default for nonempty invalid text.",
+        "Validate positive/finite amounts and distinguish blank optional price from invalid text."
+      ],
+      "suggested_regression_tests": [
+        "1,5 / 1.5 / blank / letters / zero / negatives / nonfinite values in DE/EN add/edit/manual flows; no save or silent price clearing on rejection."
+      ],
+      "estimated_effort": "0.5–1.5 days",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7
+      ]
+    },
+    {
+      "id": "UX-003",
+      "title": "Use-by dates are displayed as best-before in the ordinary batch list",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Product batch detail date labels",
+      "locations": [
+        {
+          "path": "frontend/lib/screens/product_batches_screen.dart",
+          "line": 415,
+          "anchor": "l10n.bbdLabel"
+        },
+        {
+          "path": "frontend/lib/models/models.dart",
+          "line": 138,
+          "anchor": "final String expiryKind;"
+        }
+      ],
+      "description": "The data model and OCR/notification UI distinguish expiry kinds, but the normal batch row always renders bbdLabel. A stored use_by date is therefore explicitly labeled MHD/BBD rather than its actual kind.",
+      "evidence": [
+        "evidence/ui-results.jsonl: use-by-de, use-by-en",
+        "screenshots/use-by-de-390x844.png",
+        "screenshots/use-by-en-390x844.png"
+      ],
+      "reproduction_steps": [
+        "Store/recognize and confirm a use_by date.",
+        "Open the ordinary ProductBatchesScreen rather than the OCR or notification dialog."
+      ],
+      "expected_behavior": "Display the saved kind consistently, including use-by versus best-before and opened-shelf-life context.",
+      "actual_behavior": "The real widget displays MHD: 2028-02-29 in German and BBD: 2028-02-29 in English for expiryKind=use_by.",
+      "impact": "Misleading interpretation of a date after the user deliberately confirmed the correct label. TECH-003 is the separate CSV data-loss cause.",
+      "recommended_remediation": [
+        "Reuse localized date-kind labels in normal stock/batch views and review all best-before-only labels for semantic consistency."
+      ],
+      "suggested_regression_tests": [
+        "All four stored kinds in normal/expanded/list/edit/notification views and CSV round trips, with DE/EN assertions."
+      ],
+      "estimated_effort": "0.5–1 day",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7
+      ]
+    },
+    {
+      "id": "UX-004",
+      "title": "Calendar bounds exclude valid stored/OCR dates",
+      "severity": "Medium",
+      "confidence": "High",
+      "status": "confirmed",
+      "component": "Date correction and legacy inventory UX",
+      "locations": [
+        {
+          "path": "frontend/lib/widgets/add_batch_sheet.dart",
+          "line": 125,
+          "anchor": "firstDate: DateTime.now().subtract"
+        },
+        {
+          "path": "frontend/lib/screens/product_detail_screen.dart",
+          "line": 118,
+          "anchor": "firstDate: DateTime.now().subtract"
+        }
+      ],
+      "description": "The calendar accepts only approximately last year through five years ahead, but initialDate is taken from stored input without reconciling those bounds. Backend/OCR confirmation accepts a wider year range. Legitimate old inventory therefore violates the widget contract.",
+      "evidence": [
+        "evidence/ui-results.jsonl: old-calendar-de, old-calendar-en",
+        "screenshots/old-date-de-1440x900.png",
+        "screenshots/old-date-en-1440x900.png"
+      ],
+      "reproduction_steps": [
+        "Open an existing batch with best_before_date=2020-01-01.",
+        "Activate its date chip/calendar.",
+        "Observe the captured asynchronous error in the audit widget harness."
+      ],
+      "expected_behavior": "The picker opens with a selectable/current value or a clear supported-range/manual-correction path.",
+      "actual_behavior": "Flutter debug asserts initialDate must be on/after firstDate (2025-12-09 on the audit date). Release-mode behavior was not exercised; assertions are not evidence of a release-mode crash, but the declared range conflict is confirmed.",
+      "impact": "Existing dates cannot be reliably reviewed/corrected through this calendar; release behavior needs explicit validation.",
+      "recommended_remediation": [
+        "Make bounds cover the stored date and supported input range, or safely clamp only display navigation while preserving the original value and manual correction."
+      ],
+      "suggested_regression_tests": [
+        "Old and far-future stored dates, leap dates, OCR/GS1 results, both languages, debug and release builds."
+      ],
+      "estimated_effort": "0.5 day plus release-mode validation",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        7
+      ]
+    },
+    {
+      "id": "REL-001",
+      "title": "Physical v2.0.0 upgrade, security and recovery acceptance has not been evidenced",
+      "severity": "High",
+      "confidence": "High",
+      "status": "open_acceptance_gate",
+      "component": "Release gate, existing NAS deployment and recovery",
+      "locations": [
+        {
+          "path": "docs/production-acceptance.md",
+          "line": 75,
+          "anchor": "## Deferred to v2.0.0"
+        },
+        {
+          "path": "docs/persistent-login.md",
+          "line": 184,
+          "anchor": "Before final v2.0.0 acceptance"
+        },
+        {
+          "path": "docs/release-deployment.md",
+          "line": 197,
+          "anchor": "A bind mount needs an explicitly"
+        }
+      ],
+      "description": "The prior owner deferral was until v2.0.0, not a permanent waiver. Synthetic tests validate much of the procedure but cannot establish actual Synology/Docker 20.10.3 proxy behavior, bind ownership, device credentials/camera, n8n delivery or remote backup/restore. No separate authorization/evidence for those checks was provided.",
+      "evidence": [
+        "Existing production-acceptance/persistent-login/external-backup documentation",
+        "release-readiness.md: unchecked physical acceptance gates",
+        "evidence/environment.json: modern local Docker Desktop, not the target NAS"
+      ],
+      "reproduction_steps": [
+        "Compare the documented v2.0.0 physical gates with the supplied owner/test evidence.",
+        "Observe that this audit ran solely on synthetic local/hosted resources."
+      ],
+      "expected_behavior": "Separately authorized operator acceptance on an isolated candidate copy, with recorded rollback/recovery and owner sign-off before production exposure.",
+      "actual_behavior": "Those physical checks remain outstanding. Repository rulesets are readable, but the classic branch-protection API returns 403 to this integration; live package settings were not audited.",
+      "impact": "A GO decision would overstate release/deployment safety despite known data/UI blockers and unverified infrastructure behavior.",
+      "recommended_remediation": [
+        "Complete the dedicated release checklist after code remediation and a refreshed audit.",
+        "Preserve the actual /data bind path, port 8099 and restart no; do not substitute the named-volume example blindly.",
+        "Use the existing n8n instance, never deploy a second one."
+      ],
+      "suggested_regression_tests": [
+        "Physical cold capture/isolated restore/integrity/revocation/rollback; proxy spoofing and client-IP throttling; browser/native/PWA restart/logout; actual n8n dedupe/retry/ack and UTC/local-day acceptance."
+      ],
+      "estimated_effort": "Owner/operator scheduling; estimate 1–2 focused acceptance sessions after fixes",
+      "blocks_v2_0_0": true,
+      "related_issues": [
+        5,
+        20,
+        6,
+        7,
+        8
+      ]
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+[
+  {
+    "pr": 23,
+    "reviews": [
+      {
+        "id": 6258624318,
+        "commit": "dbf2875aa35309b71bb4df1dc286c345792799ad",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/23#pullrequestreview-6258624318",
+        "body": "Independent review of exact head dbf2875aa35309b71bb4df1dc286c345792799ad and hosted CI 48280608340. Reviewed backend identity schema v3 migration, expiry/explicit activity endpoint, origin/CSRF, SQLite write-lock renewal/revocation, session cookie attributes, legacy environment validation, Flutter secure persistence and identity/origin cache isolation, logout/offline pending revocation, Android/iOS platform declarations, docs and relevant tests. All backend (341), frontend (133) and Docker jobs passed; publish skipped. The logout edge case is correctly handled: logout intent containing the origin-bound credential is persisted before in-memory clearing, and a failed offline request leaves it queued for revocation on reconnection. No code blocker found in this review. Remaining caveats: native/PWA persistence, platform signing/Keychain/Keystore, offline reconnect and actual browser activity need physical-device acceptance; rollback requires isolated pre-v3 cold whole-volume snapshot and revocation. Keep #20 open until target v2.0.0 acceptance and #5 open. No merge or deploy authorized by review."
+      }
+    ]
+  },
+  {
+    "pr": 24,
+    "reviews": [
+      {
+        "id": 6259387775,
+        "commit": "1346d07e5b47844cb9b2cfcc37131433fc95ab5e",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/24#pullrequestreview-6259387775",
+        "body": "Independent review of PR #24 at exact head 1346d07e5b47844cb9b2cfcc37131433fc95ab5e; CI run 48291908463: backend 359, frontend 142, Docker/security checks passed; publish skipped. Reviewed account UUID and preferences identity schema v4, inventory ledger migration/backfill, transaction-coupled audit helper, BEGIN IMMEDIATE and conditional consumption, actor-based authorization/filters/keyset paging, own-only settings, client identity isolation, frontend timeline and recovery evidence.\n\nTwo follow-ups are warranted before marking this PR merge-ready:\n\n1. **Potential stale personal-preference write race across identities:** frontend/lib/api/client.dart savePersonalPreferences serializes write promises and checks identityVersion immediately before sending. However a previous account's PATCH already in flight can complete and commit after an identity transition. Generation checks protect rendering but cannot cancel a server write already accepted. Ensure no wrong-account preference can be applied or misleadingly shown after account switching; make tests explicit around pending PATCH and switching.\n\n2. **Audit coverage gap for product media and barcode mutations:** backend/app/routers/products.py upload_product_image (POST /{product_id}/image, line ~314), add_product_barcode (POST /{product_id}/barcodes), and remove_product_barcode (DELETE /{product_id}/barcodes/{code}) commit changes without a household activity event. The issue's scope is meaningful inventory changes, so either include semantically appropriate product_updated records (with privacy-safe before/after snapshots) or explicitly document why these are excluded. Because the activity helper obtains the SQLite lock before the operations, adding events should be straightforward. Existing image filesystem write/rollback limitations remain unchanged; do not broaden to #8.\n\nPlease assess and address where appropriate with tests, rerun full hosted CI at final head, and leave the PR Draft pending fresh independent review. No merge, publish, or deployment authorized."
+      },
+      {
+        "id": 6261582649,
+        "commit": "3e11e02624fdc1dff2ee7e3bc51d3ab025111332",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/24#pullrequestreview-6261582649",
+        "body": "Independent follow-up review of exact head 3e11e02624fdc1dff2ee7e3bc51d3ab025111332 and successful CI run 48294166954. Both findings from prior review are addressed: (1) preference PATCH/DELETE captures the authenticated account UUID, supplies X-Vorrat-Account and the backend verifies this against its actual authenticated actor; queued writes and stale responses are rejected by identity/generation checks; deterministic transition regression tests added. (2) product image changes and alternate-barcode addition/removal now create privacy-limited `product_updated` events in the same inventory transaction; failure/rollback regression covered. No remaining merge blocker identified for #24; physical two-account/device and backup acceptance are still outstanding for v2.0.0, and issues #6/#20/#5 should remain open. No merge or deploy authorized by review."
+      }
+    ]
+  },
+  {
+    "pr": 25,
+    "reviews": [
+      {
+        "id": 6261591275,
+        "commit": "2a1df491bf5fb635f7992b63083367e2944d1dc1",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/25#pullrequestreview-6261591275",
+        "body": "Independent review of stacked Issue #8 PR #25, exact head 2a1df491bf5fb635f7992b63083367e2944d1dc1 based on corrected Issue #6 head 3e11e02624fdc1dff2ee7e3bc51d3ab025111332; CI run 48302308463 green for backend/frontend/docker; publishing skipped. Inspected full architecture and key implementation paths: migration, UUID preconditions on live batches, photo lifecycle for full/partial consume and Undo, archived originals, JPEG normalization, private routes/CSRF/token denial, filesystem reconciliation, Flutter scan-frame opt-in, recovery and tests. The main implementation is aligned with Issue #8. One correctness fix is required before merge-ready:\n\n**BLOCKER — recycled numeric product IDs can re-expose legacy photos belonging to an earlier product.** `legacy_product_images` records only `product_id`/name/reference in migration `d820260001`; `GET /api/legacy-product-images?product_id=N` filters solely on the numeric ID, while `POST /api/stock/{stock_id}/photos/from-legacy` takes any legacy_id and does not check provenance against the selected current batch's product. The earlier #6 review/documentation confirms product IDs can be reused after deletion. If old product N is deleted and N is reused, the new product's Photos UI can show preserved images from the deleted product and permit attaching them to its batches. Explicit user confirmation does not make the source association correct. Bind migrated legacy image provenance to an immutable original product lifetime (e.g. new product UUID backfilled atomically and legacy UUID snapshot), filter current-product chooser by that binding, and reject mismatched/recycled source assignments. Consider keeping truly orphaned legacy photos available through a separate authenticated recovery mechanism, without inventing ownership. Add realistic regression: old product with legacy photo -> delete -> create new product reusing numeric ID -> no legacy photo shown/auto-copied; cross-product legacy_id rejected; legitimate original still safely preserved. Keep all migrations additive and backup-safe.\n\n**NON-BLOCKING storage follow-up:** `products.py` now replaces `_delete_local_upload(old_image_url)` with `pass` for all image replacements. Existing ambiguous legacy originals must be preserved, but images fetched and cached from OFF *after* migration have reliable provenance and future repeated refresh/replacements may leave indefinitely accumulating unreferenced OFF cache files; please document a bounded safe cleanup/quarantine strategy or explain why this is intentionally deferred, never blindly delete potential legacy references.\n\nPlease correct the blocker on the same feature branch, rerun full hosted CI at final head, keep #25 Draft, and return final SHA and tests for another independent review. No merge, release, environment change or deployment authorized."
+      },
+      {
+        "id": 6265452605,
+        "commit": "bbe60094656effd8cbc8ea92d2c015d4eddd002d",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/25#pullrequestreview-6265452605",
+        "body": "Independent re-review of Issue #8 PR #25, exact head bbe60094656effd8cbc8ea92d2c015d4eddd002d, based on merged develop 7797c6eaaba0750e6efc179932c0273ce9e31d90; hosted CI 48320485552 green (382 backend, 154 frontend, 59 release/security; Docker/security/recovery/HTTPS green, publishing skipped).\n\nPrevious blocking issue resolved: d820260001 backfills immutable product_uuid and snapshots it with legacy image provenance; follow-up d820260002 conservatively leaves already-migrated uncertain provenance unbound rather than attributing it to a possibly recycled numeric ID. Legacy list only joins matching product lifetime UUID, legacy-to-batch copy asserts original product UUID; regressions exercise numeric ID reuse, cross-product attempts and merges. No unauthorized reassignment or deletion of original legacy files.\n\nPreviously noted OFF cache accumulation is explicitly documented as deferred due to ambiguous filesystem provenance; offline cleanup remains conservative. Main batch media ownership/Undo, normalized protected originals, explicit scan-frame opt-in, whole-volume external recovery and authentication/token boundaries remain intact. No remaining blocker identified for this PR. Physical camera/PWA/Synology and actual backup restore are still outstanding for v2.0.0. No merge, tag, publish, or deployment authorized by this review."
+      }
+    ]
+  },
+  {
+    "pr": 26,
+    "reviews": [
+      {
+        "id": 6265459953,
+        "commit": "a85608b0c1d68663bc3398f6ef8aaf1824a2ff29",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/26#pullrequestreview-6265459953",
+        "body": "Independent initial review of stacked Issue #7 PR #26 at exact head a85608b0c1d68663bc3398f6ef8aaf1824a2ff29, based on Issue #8 head bbe60094656effd8cbc8ea92d2c015d4eddd002d. Hosted CI run 48356284193 matches head and is green: 420 backend, 164 Flutter, 59 release/security tests; Docker/Trivy/recovery/real HTTPS/OCR passed, publish skipped. Reviewed local bounded Tesseract worker, separate confirmation and candidate parsing, GS1 handling, session-only OCR, stable pull-driven notification events, token read/ack scopes, own-account preferences and existing n8n sample (inactive, placeholders, separate credentials, ack only after successful downstream delivery).\n\n**Correctness blocker: restock by PATCH stock amount does not rearm low-stock notifications when changes occur between pulls.** `backend/app/activity.py::record` updates `NotificationRevision('restock:<product_uuid>')` only for `stock_added` and `stock_restored`, not for `stock_corrected`; but `backend/app/routers/stock.py::update_stock` records any amount edit as `stock_corrected`. Reproduction: enable household/personal notifications; product threshold 3, stock 2; pull/ack the low_stock episode. PATCH its stock amount to 4, then PATCH back to 2 *before the next GET /api/notification-events*. `notifications.synchronize()` still sees the same active episode key and unchanged criteria/revision, so the acknowledged event remains suppressed indefinitely even though stock was replenished and then fell again. This directly contradicts the stated between-pulls restock/rearm guarantee. Increment the product restock revision transactionally when a stock correction increases quantity (using before/after rather than merely the event kind); do not generate repeated episodes for ordinary consumption/decrements. Check other positive quantity mutation paths (bulk/CSV/import/Undo) to ensure coverage. Add deterministic tests for both changes without intervening pull and for no false rearming on mere decrements, then rerun the complete hosted CI at final head.\n\n**Non-blocking documentation/UX:** Notification days are evaluated in UTC, while supplied n8n schedule is 06:00 Europe/Berlin; this is documented, but in the final Synology/n8n acceptance verify intended local calendar-day behavior and make the UI's UTC policy visible where useful. No separate n8n instance should be deployed.\n\nLeave PR #26 Draft pending correction/re-review; no merge, tag, GHCR publish or production change authorized. Issues remain open pending v2.0.0 acceptance."
+      },
+      {
+        "id": 6265677908,
+        "commit": "c5afb192d1573e92590a29190926a8d0e5a49b3b",
+        "state": "COMMENTED",
+        "url": "https://github.com/TimberlAndRE-de/Vorrat/pull/26#pullrequestreview-6265677908",
+        "body": "Independent re-review of PR #26 at exact head c5afb192d1573e92590a29190926a8d0e5a49b3b (stacked on PR #25 head bbe60094656effd8cbc8ea92d2c015d4eddd002d). Hosted CI 48359800690 is completed/successful on this exact commit: backend 439 passed, Flutter 164 passed with strict analysis clean, Docker success; publish skipped; release/security 59 reported in pipeline.\n\nThe previous blocking low-stock notification issue is resolved in backend/app/activity.py: positive stock_corrected events compare authenticated server-side before/after amounts and bump the immutable product UUID revision transactionally; stock_reassigned credits the receiving product, not the source. Existing added/restore paths remain supported. Validated new deterministic regression coverage for PATCH (including OCR-confirmed edits), stock creation, CSV import, Undo and product merge, uninterrupted between-feed replenishment/depletion, old ACK idempotence, non-rearming decreases/no-ops/consumption, and rollback on revision-write failure; real HTTPS proxy smoke covers a between-pull correction cycle. No remaining blocker identified for this PR.\n\nLimitations correctly documented: pre-fix historical missed episodes are not retroactively replayed; physical Synology, camera/PWA, owner n8n, and backup/recovery acceptance remain outstanding. Keep Issues #7/#8/#6/#20/#5 open until appropriate production acceptance. No merge, tag, GHCR publish, or deployment authorized by this review."
+      }
+    ]
+  }
+]

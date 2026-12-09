@@ -1,0 +1,14 @@
+{
+  "cold_docker_run_to_http_ready_seconds": 8.457,
+  "poll_interval_seconds": 0.1,
+  "sample_after_ready_seconds": 2,
+  "container_memory_docker_stats": "87.92MiB / 15.55GiB",
+  "cpu_docker_stats": "11.98%",
+  "later_idle_sample": {
+    "additional_wait_seconds": 10,
+    "memory": "87.92MiB / 15.55GiB",
+    "cpu": "0.10%"
+  },
+  "data": "fresh synthetic volume; health only",
+  "not_physical_synology": true
+}

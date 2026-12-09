@@ -1,0 +1,18 @@
+{"case": "stale_batch_patch", "different_uuid": true, "replacement_amount": 9.0, "same_numeric_id": true, "stale_uuid_header_ignored": true, "status": 200}
+{"case": "stale_batch_consume", "different_uuid": true, "replacement_amount": 1.0, "same_numeric_id": true, "stale_uuid_header_ignored": true, "status": 200}
+{"case": "stale_batch_delete", "different_uuid": true, "replacement_amount": null, "same_numeric_id": true, "stale_uuid_header_ignored": true, "status": 204}
+{"case": "stale_undo", "log_id_reused": true, "stale_retry_status": 201}
+{"after_other_member_consumed": 1, "case": "lost_update", "original": 2, "stale_form_saved": 2}
+{"case": "merge_units", "conversion_or_warning": false, "input": "2 kg + 3 pcs", "result": "5 pcs"}
+{"case": "csv_date_kind", "date_preserved": true, "imported": "best_before", "original": "use_by"}
+{"after_unit_edit_and_undo": "2 pcs", "case": "unit_edit_and_undo", "conversion_or_warning": false, "original": "2 kg"}
+{"case": "product_delete_history", "confirmation_mentions_history_loss": false, "consumption_rows_after": 0, "consumption_rows_before": 1, "household_activity_still_exists": true}
+{"amount": 2, "case": "threshold_equality", "notification_count": 0, "shopping_added": 1, "stats_low": 1, "threshold": 2}
+{"case": "null_amount", "database_integrity_exception": true, "schema_accepts_null": true, "transaction_rolled_back": true}
+{"case": "activity_lifetime", "filter_for_new_product_includes_old_lifetime": true, "snapshots_preserved": true}
+{"accepted_name_bytes": 2097152, "case": "off_untrusted_response", "network": "httpx MockTransport only; no third-party requests", "nonobject_json_causes_attribute_error": true}
+{"case": "remote_image_writer_lock", "concurrent_writer_rejected": true, "lock_probe_seconds": 0.192, "network": "controlled barrier; no external request"}
+{"case": "authorization_anonymous", "noncanonical_rejected": true, "ocr_without_precondition": 401, "statuses": {"/api/activity": 401, "/api/auth/notification-preferences": 401, "/api/auth/preferences": 401, "/api/auth/tokens": 401, "/api/auth/users": 401, "/api/batch-photos/<synthetic-photo>/image": 401, "/api/batch-photos/<synthetic-photo>/thumbnail": 401, "/api/expiry": 401, "/api/notification-events": 401, "/api/products": 401, "/api/stats": 401, "/api/stock": 401}}
+{"case": "authorization_member", "noncanonical_rejected": true, "ocr_without_precondition": 428, "statuses": {"/api/activity": 200, "/api/auth/notification-preferences": 200, "/api/auth/preferences": 200, "/api/auth/tokens": 403, "/api/auth/users": 403, "/api/batch-photos/<synthetic-photo>/image": 200, "/api/batch-photos/<synthetic-photo>/thumbnail": 200, "/api/expiry": 200, "/api/notification-events": 200, "/api/products": 200, "/api/stats": 200, "/api/stock": 200}}
+{"case": "authorization_admin", "noncanonical_rejected": true, "ocr_without_precondition": 428, "statuses": {"/api/activity": 200, "/api/auth/notification-preferences": 200, "/api/auth/preferences": 200, "/api/auth/tokens": 200, "/api/auth/users": 200, "/api/batch-photos/<synthetic-photo>/image": 200, "/api/batch-photos/<synthetic-photo>/thumbnail": 200, "/api/expiry": 200, "/api/notification-events": 200, "/api/products": 200, "/api/stats": 200, "/api/stock": 200}}
+{"case": "authorization_token", "noncanonical_rejected": true, "ocr_without_precondition": 403, "statuses": {"/api/activity": 403, "/api/auth/notification-preferences": 403, "/api/auth/preferences": 403, "/api/auth/tokens": 403, "/api/auth/users": 403, "/api/batch-photos/<synthetic-photo>/image": 403, "/api/batch-photos/<synthetic-photo>/thumbnail": 403, "/api/expiry": 200, "/api/notification-events": 200, "/api/products": 200, "/api/stats": 200, "/api/stock": 200}}
