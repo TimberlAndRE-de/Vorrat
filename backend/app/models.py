@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, String, func
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, String, Integer, BigInteger, JSON, Index, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -193,6 +193,7 @@ class ConsumptionLog(Base):
     __tablename__ = "consumption_log"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    activity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     amount: Mapped[float] = mapped_column(Float)
     reason: Mapped[str] = mapped_column(String)  # "used" | "spoiled"
@@ -228,3 +229,29 @@ class ConsumptionLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     product: Mapped[Product] = relationship()
+
+
+class HouseholdActivity(Base):
+    __tablename__ = "household_activity"
+    __table_args__ = (
+        Index("ix_activity_time", "occurred_at", "id"),
+        Index("ix_activity_actor_time", "actor_id", "occurred_at", "id"),
+        Index("ix_activity_product_time", "product_id", "occurred_at", "id"),
+        Index("ix_activity_kind_time", "kind", "occurred_at", "id"),
+        {"sqlite_autoincrement": True},
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    occurred_at: Mapped[int] = mapped_column(BigInteger)
+    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    actor_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    batch_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    shopping_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    product_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    quantity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    unit: Mapped[str | None] = mapped_column(String, nullable=True)
+    before: Mapped[dict] = mapped_column(JSON, default=dict)
+    after: Mapped[dict] = mapped_column(JSON, default=dict)
+    operation_id: Mapped[str] = mapped_column(String(36))
+    source: Mapped[str] = mapped_column(String(24))

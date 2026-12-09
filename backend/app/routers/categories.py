@@ -1,7 +1,7 @@
 from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.activity import inventory_session as get_db
 from app.models import Category, Product
 from app.routers.named_crud import named_crud_router
 

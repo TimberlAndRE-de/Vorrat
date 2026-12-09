@@ -42,7 +42,8 @@ class ProductGroup {
     this.lowStockThreshold,
   });
 
-  bool get isLowStock => lowStockThreshold != null && totalAmount <= lowStockThreshold!;
+  bool get isLowStock =>
+      lowStockThreshold != null && totalAmount <= lowStockThreshold!;
 }
 
 const _statusSeverity = {'expired': 0, 'expiring_soon': 1, 'ok': 2};
@@ -51,7 +52,9 @@ class StockProvider extends ChangeNotifier {
   final ApiClient api;
 
   final int identityVersion;
-  StockProvider(this.api) : identityVersion = api.identityVersion;
+  StockProvider(this.api) : identityVersion = api.identityVersion {
+    syncPersonalPreferences();
+  }
 
   List<StockItem> items = [];
 
@@ -91,7 +94,8 @@ class StockProvider extends ChangeNotifier {
   // its outcome if it's still the most recent one in flight.
   int _refreshGeneration = 0;
   bool _disposed = false;
-  bool get _currentIdentity => !_disposed && api.identityVersion == identityVersion;
+  bool get _currentIdentity =>
+      !_disposed && api.identityVersion == identityVersion;
 
   @override
   void dispose() {
@@ -102,13 +106,14 @@ class StockProvider extends ChangeNotifier {
     super.dispose();
   }
 
-
   /// [items] narrowed by [statusFilter] (if set) and sorted client-side --
   /// the list is already fully fetched, and re-querying the API just to
   /// change ordering (or apply a filter [StockItem.status] already answers)
   /// would be wasteful.
   List<StockItem> get sortedItems {
-    final filtered = statusFilter == null ? items : items.where((i) => i.status == statusFilter).toList();
+    final filtered = statusFilter == null
+        ? items
+        : items.where((i) => i.status == statusFilter).toList();
     final sorted = [...filtered];
     switch (sort) {
       case StockSort.bestBeforeDate:
@@ -118,7 +123,9 @@ class StockProvider extends ChangeNotifier {
       case StockSort.amount:
         sorted.sort((a, b) => a.amount.compareTo(b.amount));
       case StockSort.location:
-        sorted.sort((a, b) => (a.locationName ?? '').compareTo(b.locationName ?? ''));
+        sorted.sort(
+          (a, b) => (a.locationName ?? '').compareTo(b.locationName ?? ''),
+        );
     }
     return sorted;
   }
@@ -126,6 +133,29 @@ class StockProvider extends ChangeNotifier {
   void setSort(StockSort value) {
     sort = value;
     notifyListeners();
+    if (api.currentUser != null) {
+      api
+          .savePersonalPreferences({'sort': value.name})
+          .catchError((Object _) {});
+    }
+  }
+
+  void syncPersonalPreferences() {
+    if (!api.preferencesLoaded) return;
+    final previousSort = sort, previousView = viewMode;
+    sort = StockSort.values.firstWhere(
+      (value) => value.name == api.personalPreferences['sort'],
+      orElse: () => StockSort.bestBeforeDate,
+    );
+    viewMode = StockViewMode.values.firstWhere(
+      (value) => value.name == api.personalPreferences['view'],
+      orElse: () => StockViewMode.flat,
+    );
+    if (previousSort != sort || previousView != viewMode) {
+      Future.microtask(() {
+        if (!_disposed) notifyListeners();
+      });
+    }
   }
 
   /// Sum of amount * price across currently loaded [items] that have a
@@ -134,8 +164,9 @@ class StockProvider extends ChangeNotifier {
   /// client-side from data already fetched, same approach
   /// StockOverviewScreen's stat strip uses for its expired/expiring counts,
   /// rather than a separate API round-trip.
-  double get totalValue =>
-      items.where((i) => i.price != null).fold(0.0, (sum, i) => sum + i.amount * i.price!);
+  double get totalValue => items
+      .where((i) => i.price != null)
+      .fold(0.0, (sum, i) => sum + i.amount * i.price!);
 
   /// True once at least one loaded entry has a price -- lets the UI hide
   /// the total-value figure entirely rather than show a misleading "0" when
@@ -159,19 +190,26 @@ class StockProvider extends ChangeNotifier {
     }
     final trueTotalByProduct = <int, double>{};
     for (final item in allItems) {
-      trueTotalByProduct[item.productId] = (trueTotalByProduct[item.productId] ?? 0) + item.amount;
+      trueTotalByProduct[item.productId] =
+          (trueTotalByProduct[item.productId] ?? 0) + item.amount;
     }
     return byProduct.values.map((batches) {
       final worstStatus = batches
           .map((b) => b.status)
-          .reduce((a, b) => (_statusSeverity[a] ?? 2) <= (_statusSeverity[b] ?? 2) ? a : b);
+          .reduce(
+            (a, b) =>
+                (_statusSeverity[a] ?? 2) <= (_statusSeverity[b] ?? 2) ? a : b,
+          );
       final productId = batches.first.productId;
       return ProductGroup(
         productId: productId,
         productName: batches.first.productName,
         totalAmount: trueTotalByProduct[productId] ?? 0,
         status: worstStatus,
-        locationNames: {for (final b in batches) if (b.locationName != null) b.locationName!},
+        locationNames: {
+          for (final b in batches)
+            if (b.locationName != null) b.locationName!,
+        },
         lowStockThreshold: batches.first.lowStockThreshold,
       );
     }).toList();
@@ -198,7 +236,11 @@ class StockProvider extends ChangeNotifier {
         noDate.add(item);
         continue;
       }
-      final days = DateTime(expiry.year, expiry.month, expiry.day).difference(todayOnly).inDays;
+      final days = DateTime(
+        expiry.year,
+        expiry.month,
+        expiry.day,
+      ).difference(todayOnly).inDays;
       if (days < 0) {
         expired.add(item);
       } else if (days == 0) {
@@ -221,6 +263,11 @@ class StockProvider extends ChangeNotifier {
   void setViewMode(StockViewMode mode) {
     viewMode = mode;
     notifyListeners();
+    if (api.currentUser != null) {
+      api
+          .savePersonalPreferences({'view': mode.name})
+          .catchError((Object _) {});
+    }
   }
 
   /// Sets [statusFilter], toggling it off if [value] is already active (#295)

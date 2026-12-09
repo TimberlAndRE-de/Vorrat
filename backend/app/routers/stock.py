@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,7 +10,8 @@ from sqlalchemy import func, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from app.db import get_db
+from app.activity import inventory_session as get_db
+from app.activity import record as activity_record, stock_values
 from app.models import ConsumptionLog, Location, Product, StockEntry
 from app.routers.settings import get_app_settings
 from app.schemas import (
@@ -340,7 +342,7 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                     amount = float(amount_raw)
                 except ValueError:
                     raise ValueError(f"invalid amount: {amount_raw!r}") from None
-                if amount <= 0:
+                if not math.isfinite(amount) or amount <= 0:
                     raise ValueError(f"amount must be greater than 0: {amount_raw!r}")
 
                 best_before_date = _parse_optional_date(row, "best_before_date")
@@ -354,7 +356,7 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                         price = float(price_raw)
                     except ValueError:
                         raise ValueError(f"invalid price: {price_raw!r}") from None
-                    if price < 0:
+                    if not math.isfinite(price) or price < 0:
                         raise ValueError(f"price must not be negative: {price_raw!r}")
 
                 quantity_unit = unescape_csv_formula_injection((row.get("quantity_unit") or "").strip()) or None
@@ -377,6 +379,8 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                 )
                 db.add(entry)
                 db.flush()
+                activity_record(db, 'stock_added', product=product, batch_id=entry.id, quantity=entry.amount,
+                                after=stock_values(db, entry))
                 imported += 1
             except ValueError as exc:
                 if len(errors) < IMPORT_CSV_MAX_ERRORS:
@@ -426,6 +430,9 @@ def add_stock(payload: StockEntryCreate, db: Session = Depends(get_db)):
         raise HTTPException(404, "Location not found")
     entry = StockEntry(**payload.model_dump())
     db.add(entry)
+    db.flush()
+    activity_record(db, 'stock_added', product=entry.product, batch_id=entry.id, quantity=entry.amount,
+                    after=stock_values(db, entry))
     db.commit()
     db.refresh(entry)
     return entry
@@ -459,6 +466,8 @@ def _consume_entry(
     the WHERE clause against the first's already-committed result, and its
     UPDATE simply matches zero rows.
     """
+    before = stock_values(db, entry)
+    product, batch_id = entry.product, entry.id
     result = db.execute(
         update(StockEntry)
         .where(StockEntry.id == entry.id, StockEntry.amount >= amount)
@@ -493,6 +502,14 @@ def _consume_entry(
     # so this sees that uncommitted write) rather than trusting the
     # Python-side entry.amount, which may be stale.
     db.refresh(entry)
+    after = stock_values(db, entry)
+    if entry.amount <= 1e-9:
+        after['amount'] = 0
+        after['removed'] = True
+    event = activity_record(db, 'stock_consumed' if reason == 'used' else 'stock_discarded',
+                            product=product, batch_id=batch_id, quantity=amount,
+                            before=before, after=after)
+    log.activity_id = event.id
     # Repeated float subtraction (e.g. ten 0.1 consumes) can leave a tiny
     # non-zero residue instead of an exact 0, so treat anything below this
     # epsilon as fully consumed rather than leaving a ghost entry behind.
@@ -506,8 +523,11 @@ def _delete_entry(db: Session, entry: StockEntry) -> None:
     """Removes `entry` without going through consume -- there's no "used"
     amount to attribute, so this counts as spoiled/discarded for the waste
     summary. Caller is responsible for commit."""
+    event = activity_record(db, 'stock_deleted', product=entry.product, batch_id=entry.id,
+                            quantity=entry.amount, before=stock_values(db, entry))
     db.add(
         ConsumptionLog(
+            activity_id=event.id,
             product_id=entry.product_id,
             amount=entry.amount,
             reason="spoiled",
@@ -523,7 +543,7 @@ def _get_entries_or_404(db: Session, entry_ids: list[int]) -> list[StockEntry]:
     every id that doesn't exist, before any mutation happens -- so a bulk
     request with even one bogus id changes nothing (all-or-nothing)."""
     unique_ids = list(dict.fromkeys(entry_ids))
-    entries = db.query(StockEntry).filter(StockEntry.id.in_(unique_ids)).all()
+    entries = db.query(StockEntry).options(joinedload(StockEntry.product), joinedload(StockEntry.location)).filter(StockEntry.id.in_(unique_ids)).all()
     by_id = {entry.id: entry for entry in entries}
     missing = [i for i in unique_ids if i not in by_id]
     if missing:
@@ -564,7 +584,11 @@ def bulk_move_stock(payload: BulkStockMove, db: Session = Depends(get_db)):
         raise HTTPException(404, "Location not found")
     entries = _get_entries_or_404(db, payload.entry_ids)
     for entry in entries:
+        before = stock_values(db, entry)
         entry.location_id = payload.location_id
+        if before['location_id'] != payload.location_id:
+            activity_record(db, 'stock_moved', product=entry.product, batch_id=entry.id,
+                            quantity=entry.amount, before=before, after=stock_values(db, entry))
     db.commit()
     for entry in entries:
         db.refresh(entry)
@@ -577,6 +601,7 @@ def update_stock(entry_id: int, payload: StockEntryUpdate, db: Session = Depends
     if not entry:
         raise HTTPException(404, "Stock entry not found")
     updates = payload.model_dump(exclude_unset=True)
+    before = stock_values(db, entry)
     # Mirrors add_stock's location_id validation above -- PATCH previously
     # skipped this check and let an unknown location_id fall through to a
     # raw 500 from SQLite's FK enforcement.
@@ -584,6 +609,16 @@ def update_stock(entry_id: int, payload: StockEntryUpdate, db: Session = Depends
         raise HTTPException(404, "Location not found")
     for key, value in updates.items():
         setattr(entry, key, value)
+    after = stock_values(db, entry)
+    changes = {key for key in before if before[key] != after[key]}
+    kinds = []
+    if 'amount' in changes: kinds.append('stock_corrected')
+    if 'best_before_date' in changes: kinds.append('stock_expiry_changed')
+    if 'location_id' in changes: kinds.append('stock_moved')
+    if changes - {'amount', 'best_before_date', 'location_id', 'location_name'}: kinds.append('stock_updated')
+    for kind in kinds:
+        activity_record(db, kind, product=entry.product, batch_id=entry.id,
+                        quantity=entry.amount, before=before, after=after)
     db.commit()
     db.refresh(entry)
     return entry
@@ -639,6 +674,9 @@ def undo_consume(log_id: int, db: Session = Depends(get_db)):
         price=log.price,
     )
     db.add(entry)
+    db.flush()
+    activity_record(db, 'stock_restored', product=entry.product, batch_id=entry.id, quantity=entry.amount,
+                    before={'undo_activity_id': log.activity_id}, after=stock_values(db, entry))
     db.delete(log)
     db.commit()
     db.refresh(entry)

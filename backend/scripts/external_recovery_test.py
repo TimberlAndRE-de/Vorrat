@@ -73,6 +73,10 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
         assert integration.get('/api/products',headers={'Authorization':'Bearer '+token}).status_code==200
     assert c.get('/uploads/fixture.png').status_code==200
     assert c.get('/api/stock/export.csv').status_code==200
+    assert c.post('/api/shopping-list',json={'name':'Recovery activity fixture','amount':2}).status_code==201
+    assert c.patch('/api/auth/preferences',json={'language':'de','view':'grouped'}).status_code==200
+    activities=c.get('/api/activity').json()['items']
+    assert activities and activities[0]['actor_name']=='recovery-admin'
     Path('/data/operator-state.txt').write_text('Synthetic additional persistent state')
     print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token}))
 """
@@ -81,6 +85,21 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
         docker("stop", "-t", "30", container)
         state = json.loads(docker("inspect", container))[0]["State"]
         assert state["Status"] == "exited" and state["ExitCode"] == 0
+        # Capture the intentional HTTP mutations as the exact expected state;
+        # the original fixture preservation check still covers every row/byte.
+        offline(source, """
+from scripts.runtime_fixture import snapshot
+import json
+from pathlib import Path
+path=Path('/data/fixture.json')
+original=json.loads(path.read_text())
+current=json.loads(json.dumps(snapshot(Path('/data'))))
+assert original['uploads']==current['uploads']
+for table,rows in original['tables'].items():
+    assert all(row in current['tables'][table] for row in rows), table
+assert len(current['tables']['household_activity'])>len(original['tables']['household_activity'])
+path.write_text(json.dumps(current,sort_keys=True))
+""")
         before = offline(source, manifest)
         check_integrity(source)
         # This is an external cold copy of the WHOLE stopped volume, not SQLite
@@ -129,6 +148,7 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
 import sqlite3,json
 with sqlite3.connect('/data/auth.db') as d:
     print(json.dumps({'users':d.execute('SELECT * FROM users ORDER BY id').fetchall(),
+        'preferences':d.execute('SELECT * FROM personal_preferences ORDER BY account_id').fetchall(),
         'tokens':d.execute('SELECT id,name,secret_hash,creator_id,scopes,created_at,expires_at,last_used_at FROM integration_tokens ORDER BY id').fetchall()}))
 """
         identities = offline(recovered, identity)
@@ -159,10 +179,17 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.get('/api/stock/export.csv').status_code==200
     assert len(c.get('/api/auth/users').json())==2
     assert c.get('/api/auth/tokens').json()[0]['revoked_at'] is not None
+    activities=c.get('/api/activity').json()['items']
+    assert activities and activities[0]['actor_name']=='recovery-admin'
+    assert activities[0]['actor_id']==r.json()['user']['account_id']
+    preferences=c.get('/api/auth/preferences').json()
+    assert preferences['language']=='de' and preferences['view']=='grouped'
     assert c.get('/api/backup').status_code==403
     c.cookies.clear()
     assert c.post('/api/auth/login',json={'username':'recovery-member','password':v['password']}).status_code==200
     assert c.get('/api/products').status_code==200
+    assert c.get('/api/auth/preferences').json()['language']=='system'
+    assert c.get('/api/activity').json()['items']==activities
     assert c.get('/api/auth/users').status_code==403
 """
         docker("exec", "-i", restored, "python", "-c", verify,

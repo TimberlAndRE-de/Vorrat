@@ -149,7 +149,7 @@ def test_actual_v131_schema_upgrade_preserves_identity_tokens_and_valid_legacy_s
     with auth.AuthSession() as db:
         user = db.scalar(select(auth.User))
         assert original == (user.id, user.username, user.password_hash, user.is_admin, user.is_active)
-        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 3
+        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 4
         token = db.scalar(select(IntegrationToken))
         assert metadata(token) | {'secret_hash': token.secret_hash} == original_token
         assert auth.digest(secret) == token.secret_hash

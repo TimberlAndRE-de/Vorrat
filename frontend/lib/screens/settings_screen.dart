@@ -15,6 +15,7 @@ import '../util/save_download.dart';
 import '../util/secure_context.dart';
 import 'categories_screen.dart';
 import 'account_screen.dart';
+import 'personal_preferences_screen.dart';
 import 'locations_screen.dart';
 import 'pending_scans_screen.dart';
 import 'products_screen.dart';
@@ -38,9 +39,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: context.read<SettingsProvider>().serverUrl);
-    _expiringSoonController = TextEditingController(text: '${context.read<StockProvider>().expiringSoonDays}');
-    _currencyController = TextEditingController(text: context.read<StockProvider>().currency);
+    _controller = TextEditingController(
+      text: context.read<SettingsProvider>().serverUrl,
+    );
+    _expiringSoonController = TextEditingController(
+      text: '${context.read<StockProvider>().expiringSoonDays}',
+    );
+    _currencyController = TextEditingController(
+      text: context.read<StockProvider>().currency,
+    );
     _loadSettings();
   }
 
@@ -77,9 +84,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await stock.loadSettings();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.couldNotSave(apiFailureReason(e, l10n)))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.couldNotSave(apiFailureReason(e, l10n)))),
+        );
       }
     } finally {
       if (mounted) setState(() => _savingExpiringSoon = false);
@@ -90,7 +97,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final code = _currencyController.text.trim();
     if (code.length != 3) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.currencyCodeInvalid)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.currencyCodeInvalid)));
       return;
     }
     setState(() => _savingCurrency = true);
@@ -102,9 +111,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) _currencyController.text = stock.currency;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.couldNotSave(apiFailureReason(e, l10n)))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.couldNotSave(apiFailureReason(e, l10n)))),
+        );
       }
     } finally {
       if (mounted) setState(() => _savingCurrency = false);
@@ -134,7 +143,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final l10n = AppLocalizations.of(context)!;
     final url = context.read<ApiClient>().exportStockCsvUrl();
     try {
-      await saveDownload(await context.read<ApiClient>().download(url), 'stock.csv');
+      await saveDownload(
+        await context.read<ApiClient>().download(url),
+        'stock.csv',
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -171,7 +183,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _importStockCsv() async {
-    const typeGroup = XTypeGroup(label: 'csv', extensions: ['csv'], mimeTypes: ['text/csv']);
+    const typeGroup = XTypeGroup(
+      label: 'csv',
+      extensions: ['csv'],
+      mimeTypes: ['text/csv'],
+    );
     final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null || !mounted) return;
     final l10n = AppLocalizations.of(context)!;
@@ -218,7 +234,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       itemCount: result.errors.length,
                       itemBuilder: (context, index) {
                         final error = result.errors[index];
-                        return Text(l10n.importRowError(error.row, error.error));
+                        return Text(
+                          l10n.importRowError(error.row, error.error),
+                        );
                       },
                     ),
                   ),
@@ -228,7 +246,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         actions: [
-          FilledButton(onPressed: () => Navigator.pop(context), child: Text(l10n.closeButton)),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(l10n.closeButton),
+          ),
         ],
       ),
     );
@@ -256,9 +277,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             Text(
               title,
-              style: Theme.of(
-                context,
-              ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.bold, letterSpacing: 0.5),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+                letterSpacing: 0.5,
+              ),
             ),
             const SizedBox(height: 12),
             ...children,
@@ -282,8 +304,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (context.read<ApiClient>().currentUser != null)
-                ListTile(leading: const Icon(Icons.account_circle), title: Text(l10n.authAccount),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AccountScreen()))),
+                ListTile(
+                  leading: const Icon(Icons.account_circle),
+                  title: Text(l10n.authAccount),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AccountScreen(),
+                    ),
+                  ),
+                ),
+              ListTile(
+                leading: const Icon(Icons.tune),
+                title: Text(l10n.personalPreferences),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const PersonalPreferencesScreen(),
+                  ),
+                ),
+              ),
               _section(context, l10n.settingsConnectionSection, [
                 Text(l10n.serverUrlDescription),
                 const SizedBox(height: 12),
@@ -306,10 +344,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 FilledButton(
                   onPressed: _testing ? null : _testConnection,
                   child: _testing
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
                       : Text(l10n.saveTestConnectionButton),
                 ),
-                if (_testResult != null) ...[const SizedBox(height: 8), Text(_testResult!)],
+                if (_testResult != null) ...[
+                  const SizedBox(height: 8),
+                  Text(_testResult!),
+                ],
               ]),
               _section(context, l10n.settingsPreferencesSection, [
                 Text(l10n.expiringSoonDescription),
@@ -326,9 +371,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(width: 12),
                     FilledButton(
-                      onPressed: _savingExpiringSoon ? null : _saveExpiringSoonDays,
+                      onPressed: _savingExpiringSoon
+                          ? null
+                          : _saveExpiringSoonDays,
                       child: _savingExpiringSoon
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
                           : Text(l10n.saveButton),
                     ),
                   ],
@@ -343,14 +394,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: TextField(
                         controller: _currencyController,
                         textCapitalization: TextCapitalization.characters,
-                        decoration: InputDecoration(isDense: true, labelText: l10n.currencyLabel),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: l10n.currencyLabel,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
                     FilledButton(
                       onPressed: _savingCurrency ? null : _saveCurrency,
                       child: _savingCurrency
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
                           : Text(l10n.saveButton),
                     ),
                   ],
@@ -364,7 +422,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   // tab (#329) -- browsers withhold the camera API entirely on
                   // a plain-HTTP LAN origin.
                   subtitle: Text(
-                    cameraBlockedByInsecureOrigin ? l10n.cameraInsecureOrigin : l10n.barcodeScanningSubtitle,
+                    cameraBlockedByInsecureOrigin
+                        ? l10n.cameraInsecureOrigin
+                        : l10n.barcodeScanningSubtitle,
                   ),
                   value: settings.scanEnabled,
                   onChanged: settings.setScanEnabled,
@@ -383,9 +443,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     leading: const Icon(Icons.pending_actions),
                     title: Text(l10n.pendingScans),
                     subtitle: Text(l10n.pendingScansSubtitle(pendingScans)),
-                    trailing: Badge(label: Text('$pendingScans'), child: const Icon(Icons.chevron_right)),
+                    trailing: Badge(
+                      label: Text('$pendingScans'),
+                      child: const Icon(Icons.chevron_right),
+                    ),
                     onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PendingScansScreen()),
+                      MaterialPageRoute(
+                        builder: (_) => const PendingScansScreen(),
+                      ),
                     ),
                   ),
               ]),
@@ -396,8 +461,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(l10n.locationsTitle),
                   subtitle: Text(l10n.locationsSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LocationsScreen())),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const LocationsScreen()),
+                  ),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -405,8 +471,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(l10n.productsTitle),
                   subtitle: Text(l10n.productsSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProductsScreen())),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ProductsScreen()),
+                  ),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -414,8 +481,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(l10n.categoriesTitle),
                   subtitle: Text(l10n.categoriesSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () =>
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CategoriesScreen())),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CategoriesScreen()),
+                  ),
                 ),
               ]),
               _section(context, l10n.settingsDataSection, [
@@ -470,7 +538,9 @@ class _QrConnectScannerState extends State<_QrConnectScanner> {
 
   void _onDetect(BarcodeCapture capture) {
     if (_handled) return;
-    final value = capture.barcodes.isEmpty ? null : capture.barcodes.first.rawValue;
+    final value = capture.barcodes.isEmpty
+        ? null
+        : capture.barcodes.first.rawValue;
     if (value == null) return;
     _handled = true;
     Navigator.of(context).pop(value);
@@ -482,7 +552,8 @@ class _QrConnectScannerState extends State<_QrConnectScanner> {
       appBar: AppBar(title: Text(AppLocalizations.of(context)!.scanQrTitle)),
       body: MobileScanner(
         onDetect: _onDetect,
-        errorBuilder: (context, error) => Center(child: Text(error.errorCode.message)),
+        errorBuilder: (context, error) =>
+            Center(child: Text(error.errorCode.message)),
       ),
     );
   }

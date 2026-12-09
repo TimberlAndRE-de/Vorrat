@@ -14,7 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.config import settings
-from app.db import get_db
+from app.activity import inventory_session as get_db
+from app.activity import record as activity_record, product_values, shopping_values
 from app.models import (
     Category,
     ConsumptionLog,
@@ -269,6 +270,7 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
         raise HTTPException(409, "A product with this barcode already exists")
     if _is_external_url(product.image_url):
         product.image_url = _cache_remote_image(product.image_url, product.id)
+    activity_record(db, 'product_added', product=product, after=product_values(product))
     db.commit()
     db.refresh(product)
     return product
@@ -280,6 +282,7 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     if not product:
         raise HTTPException(404, "Product not found")
     updates = payload.model_dump(exclude_unset=True)
+    before = product_values(product)
     _validate_product_references(db, updates.get("category_id"), updates.get("default_location_id"))
     if "barcode" in updates and updates["barcode"] is not None and _barcode_in_use(
         db, updates["barcode"], exclude_product_id=product_id
@@ -290,6 +293,8 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
         setattr(product, key, value)
     if "image_url" in updates and _is_external_url(product.image_url):
         product.image_url = _cache_remote_image(product.image_url, product_id)
+    if before != product_values(product):
+        activity_record(db, 'product_updated', product=product, before=before, after=product_values(product))
     try:
         db.commit()
     except IntegrityError:
@@ -433,6 +438,16 @@ def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(
     if duplicate.id == keeper.id:
         raise HTTPException(400, "Cannot merge a product into itself")
 
+    activity_record(db, 'product_merged', product=duplicate,
+                    before={'product_id': duplicate.id, 'name': duplicate.name},
+                    after={'product_id': keeper.id, 'name': keeper.name})
+    for entry in db.query(StockEntry).filter(StockEntry.product_id == duplicate.id).all():
+        activity_record(db, 'stock_reassigned', product=duplicate, batch_id=entry.id, quantity=entry.amount,
+                        before={'product_id': duplicate.id}, after={'product_id': keeper.id, 'product_name': keeper.name})
+    for item in db.query(ShoppingListItem).options(joinedload(ShoppingListItem.product)).filter(ShoppingListItem.product_id == duplicate.id).all():
+        activity_record(db, 'shopping_updated', product=duplicate, shopping_item_id=item.id, quantity=item.amount,
+                        before={'product_id': duplicate.id}, after={'product_id': keeper.id, 'product_name': keeper.name})
+
     for model in (StockEntry, ConsumptionLog, ShoppingListItem, ProductBarcode):
         db.query(model).filter(model.product_id == duplicate.id).update(
             {model.product_id: keeper.id}
@@ -478,17 +493,21 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
         db.query(ShoppingListItem).filter(ShoppingListItem.product_id == product_id).all()
     )
     for item in shopping_items:
+        before = shopping_values(item)
         if item.name is None:
             item.name = product.name
         if item.unit is None:
             item.unit = product.quantity_unit
         item.product_id = None
+        activity_record(db, 'shopping_updated', product=product, shopping_item_id=item.id, name=item.name,
+                        quantity=item.amount, unit=item.unit, before=before, after=shopping_values(item))
     # ConsumptionLog rows reference this product too, but unlike StockEntry
     # above we don't block the delete on them -- with PRAGMA foreign_keys=ON
     # (db.py) a leftover row would otherwise turn this into a raw
     # IntegrityError. Deliberately bulk-delete them instead: waste history
     # for a product that no longer exists isn't meaningful to keep around.
     db.query(ConsumptionLog).filter(ConsumptionLog.product_id == product_id).delete()
+    activity_record(db, 'product_deleted', product=product, before={'name': product.name})
     image_url = product.image_url
     db.delete(product)
     db.commit()

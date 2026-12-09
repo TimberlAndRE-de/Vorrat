@@ -91,6 +91,12 @@ of this feature. No production configuration is accessed or changed here.
 
 ## Identity migration and rollback
 
+Issue #6 subsequently extends identity schema to **v4**, adds an inventory activity
+migration and keys personal preferences/scan cache isolation by immutable account
+UUID. The session migration and lifetime behavior below remain unchanged. Current
+rollback requires a matched whole-volume capture predating the newest migration;
+see [family activity](family-activity.md).
+
 Identity schema **v3** adds one `persistent` boolean column with default false
 for pre-existing rows, inside the existing serialized identity initialization.
 It changes no inventory schema and deletes no migration data. Users, Argon2id

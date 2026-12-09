@@ -12,12 +12,13 @@ import re
 import secrets
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import VerificationError, InvalidHashError
 from fastapi import HTTPException, Request
-from sqlalchemy import Boolean, ForeignKey, Integer, String, create_engine, delete, event, select, text
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Index, create_engine, delete, event, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -30,11 +31,19 @@ class AuthBase(DeclarativeBase):
 
 class User(AuthBase):
     __tablename__ = "users"
+    __table_args__ = (Index("ix_users_account_id", "account_id", unique=True),)
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(String)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    account_id: Mapped[str] = mapped_column(String(36), default=lambda: str(uuid.uuid4()))
+
+
+class PersonalPreferences(AuthBase):
+    __tablename__ = "personal_preferences"
+    account_id: Mapped[str] = mapped_column(ForeignKey("users.account_id", ondelete="CASCADE"), primary_key=True)
+    values: Mapped[str] = mapped_column(String(512), default="{}")
 
 
 class Session(AuthBase):
@@ -92,13 +101,19 @@ def initialize() -> None:
         from sqlalchemy import inspect
         versioned = inspect(connection).has_table("auth_schema_version")
         version = connection.exec_driver_sql("SELECT version FROM auth_schema_version WHERE id=1").scalar() if versioned else 1
-        if version not in {1, 2, 3}:
+        if version not in {1, 2, 3, 4}:
             raise RuntimeError("Unsupported identity schema version")
+        if inspect(connection).has_table("users"):
+            if "account_id" not in {column["name"] for column in inspect(connection).get_columns("users")}:
+                connection.exec_driver_sql("ALTER TABLE users ADD COLUMN account_id VARCHAR(36)")
+            for user_id in connection.exec_driver_sql("SELECT id FROM users WHERE account_id IS NULL").scalars().all():
+                connection.exec_driver_sql("UPDATE users SET account_id=? WHERE id=?", (str(uuid.uuid4()), user_id))
+            connection.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_account_id ON users(account_id)")
         AuthBase.metadata.create_all(connection)
         if "persistent" not in {column["name"] for column in inspect(connection).get_columns("sessions")}:
             connection.exec_driver_sql("ALTER TABLE sessions ADD COLUMN persistent BOOLEAN NOT NULL DEFAULT 0")
         connection.exec_driver_sql("CREATE TABLE IF NOT EXISTS auth_schema_version (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)")
-        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 3) ON CONFLICT(id) DO UPDATE SET version=3")
+        connection.exec_driver_sql("INSERT INTO auth_schema_version VALUES (1, 4) ON CONFLICT(id) DO UPDATE SET version=4")
         connection.commit()
 
 
@@ -133,7 +148,7 @@ def cookie_name() -> str:
 
 
 def public_user(user: User) -> dict:
-    return {"id": user.id, "username": user.username, "is_admin": user.is_admin, "is_active": user.is_active}
+    return {"id": user.id, "account_id": user.account_id, "username": user.username, "is_admin": user.is_admin, "is_active": user.is_active}
 
 
 def begin_write(db) -> None:
