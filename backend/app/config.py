@@ -1,3 +1,4 @@
+from app import __version__
 from pydantic_settings import BaseSettings
 from pydantic import Field, field_validator, model_validator
 import ipaddress
@@ -6,7 +7,7 @@ from urllib.parse import urlsplit
 
 class Settings(BaseSettings):
     database_url: str = "sqlite:///./vorrat.db"
-    off_user_agent: str = "Vorrat/0.1 (+https://github.com/TimberlAndRE-de/Vorrat)"
+    off_user_agent: str = f"Vorrat/{__version__} (+https://github.com/TimberlAndRE-de/Vorrat)"
     off_base_url: str = "https://world.openfoodfacts.org"
     expiring_soon_days: int = 3
     # Local development uses a relative path; the container persists uploads

@@ -16,7 +16,8 @@ def version(root):
     locked = next(p['version'] for p in lock['package'] if p['name'] == 'vorrat-backend')
     flutter = re.search(r'^version: (.+)$', (root / 'frontend/pubspec.yaml').read_text(), re.M)[1]
     source = re.search(r'__version__ = "([^"]+)"', (root / 'backend/app/__init__.py').read_text())[1]
-    if len({backend, locked, flutter, source}) != 1:
+    docker = re.search(r'^ARG APP_VERSION=(.+)$', (root / 'vorrat/Dockerfile').read_text(), re.M)[1]
+    if len({backend, locked, flutter, source, docker}) != 1:
         raise ValueError('Application versions do not match')
     return backend
 

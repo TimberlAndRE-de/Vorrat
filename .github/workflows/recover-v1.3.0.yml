@@ -1,0 +1,80 @@
+name: Reviewed v1.3.0 alias recovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Exact owner approval: recover-v1.3.0-from-48148496418'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-stable-release
+  cancel-in-progress: false
+
+jobs:
+  verify-original:
+    if: github.repository == 'TimberlAndRE-de/Vorrat' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original artifact, every layer and existing aliases without writes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPROVED_RELEASE_TAG: ${{ vars.APPROVED_RELEASE_TAG }}
+          APPROVED_RELEASE_SHA: ${{ vars.APPROVED_RELEASE_SHA }}
+          APPROVED_RECOVERY_RUN_ID: ${{ vars.APPROVED_RECOVERY_RUN_ID }}
+          APPROVED_RECOVERY_WORKFLOW_SHA: ${{ vars.APPROVED_RECOVERY_WORKFLOW_SHA }}
+          RECOVERY_CONFIRMATION: ${{ inputs.confirmation }}
+          RECOVERY_MODE: verify
+        run: python3 backend/scripts/recover_v130.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: v1.3.0-recovery-preflight
+          path: recovery-verification.json
+          if-no-files-found: error
+          retention-days: 7
+
+  recover-aliases:
+    needs: verify-original
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ghcr-release
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Repeat full original verification then create only missing aliases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPROVED_RELEASE_TAG: ${{ vars.APPROVED_RELEASE_TAG }}
+          APPROVED_RELEASE_SHA: ${{ vars.APPROVED_RELEASE_SHA }}
+          APPROVED_RECOVERY_RUN_ID: ${{ vars.APPROVED_RECOVERY_RUN_ID }}
+          APPROVED_RECOVERY_WORKFLOW_SHA: ${{ vars.APPROVED_RECOVERY_WORKFLOW_SHA }}
+          RECOVERY_CONFIRMATION: ${{ inputs.confirmation }}
+          RECOVERY_MODE: publish
+        run: python3 backend/scripts/recover_v130.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: v1.3.0-recovery-record
+          path: recovery-verification.json
+          if-no-files-found: error
+          retention-days: 90

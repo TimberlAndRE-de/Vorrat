@@ -1,13 +1,31 @@
-# Production acceptance record — pending
+# Production acceptance record — v1.3.0 pending, backup acceptance deferred
 
-Record operator, independent reviewer, dates, image/source/config/manifest digests,
+Record operator, independent technical code review, owner's manual approval,
+dates, image/source/config/manifest digests,
 old/new/candidate actual volume names, snapshot IDs, measured downtime, results
 and evidence locations. Never include passwords, session/token secrets or backup
 keys. All boxes below are **unverified on physical TIMBERHOME** until separately
 executed. No checklist tick is implied by local CI.
 
+## Owner decision (2026-12-08)
+
+The owner reports that the current production inventory is empty and explicitly
+defers physical Dockhand/Restic/Garage backup integration and end-to-end restore
+acceptance to v2.0.0. Those checks are **deferred, not passed**, and are not v1.3.0
+release blockers under that decision. Production backup protection must not be
+claimed. All documented manual safety/recovery procedures, mandatory restored
+credential revocation and synthetic recovery tests remain required and unchanged.
+Physical runtime/security acceptance is not deferred. Issue #5 stays open until
+the approved release and runtime/security acceptance are completed. See
+[v1.3.0 release preparation](v1.3.0-release-preparation.md#owner-decision).
+
+## Required v1.3.0 release and runtime/security checks
+
 - [ ] Main/tag protections, per-release approval variables and protected
-  ghcr-release environment independently verified; v1.2.0 cannot publish.
+  ghcr-release configuration verified: required reviewer TimberlAndRE-de,
+  Prevent self-review disabled, administrator bypass disabled. Independent
+  technical code review is separate from owner deployment approval; no second
+  human deployment reviewer is required. v1.2.0 cannot publish.
 - [ ] Approved v1.3.0 version-bump commit, main ancestry and release notes reviewed.
 - [ ] First approved GHCR publish uses GITHUB_TOKEN, correct package linkage/access
   and deliberate visibility; all three tag digests equal recorded manifest digest.
@@ -44,6 +62,23 @@ executed. No checklist tick is implied by local CI.
   and phone; camera HTTPS permission, scans, uploads and CSV import/export pass.
 - [ ] n8n read-only inventory/statistics/expiry scopes, separate credentials,
   expiration and individual revocation pass; no writes/identity/media privilege.
+- [ ] Failed candidate is rejected; rollback to the untouched pre-migration
+  volume/safety copy with the matching old image is verified without overwrites.
+  Synthetic corrupted-recovery rejection remains mandatory in CI; the physical
+  remote-backup restore drill is deferred below.
+- [ ] Runtime monitoring, health-failure response (no automatic restart), disk
+  capacity and operator responsibility are assigned.
+- [ ] Independent technical code review and the owner's separate manual
+  deployment approval recorded before any public exposure. The exact main
+  deployment rule must be separately owner-authorized before recovery dispatch.
+
+## Deferred to v2.0.0 — not passed
+
+The owner-authorized deferral applies only to physical centralized backup
+integration and restore acceptance. Keep every item unchecked until actually
+verified. These entries are retained so the work cannot disappear into a general
+"production accepted" statement.
+
 - [ ] Actual Dockhand hooks/snapshot prerequisites identified rather than assumed.
 - [ ] Short immutable local capture verified; service resumes before long Restic
   upload; capture remains unchanged while application receives new writes.
@@ -53,11 +88,12 @@ executed. No checklist tick is implied by local CI.
   correct immutable capture recorded, keys/retention/access controls verified.
 - [ ] Isolated restore from a selected real infrastructure snapshot passes both
   database checks, data/media/identity validation and mandatory credential revocation.
-- [ ] Failed candidate and corrupt restore are rejected; rollback to untouched
-  pre-migration data with matching old image rehearsed without production overwrites.
-- [ ] Monitoring, health-failure response (no automatic restart), disk capacity,
-  nightly backup alerts and periodic restore drills assigned to an operator.
-- [ ] Independent deployment approval recorded before any public exposure.
+- [ ] Physical damaged/failed remote recovery is rejected and retry/rollback is
+  rehearsed using an untouched capture; no live production files are overwritten.
+- [ ] Nightly backup failure alerts, capture retention and periodic remote restore
+  drills have an accountable operator and verified schedule.
+
+No backup automation or other v2.0.0 implementation belongs in this release PR.
 
 Outstanding native Android/iOS builds/device acceptance remain explicit if those
 clients will be used. No v2.0.0 functionality or Issue #8 image redesign is part

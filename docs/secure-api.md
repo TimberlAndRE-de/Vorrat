@@ -1,5 +1,10 @@
 # Secure API, media and integrations — issue #2
 
+Current release preparation is v1.3.0; historical implementation versions and
+validation records below are preserved. The owner's physical centralized-backup
+acceptance deferral is recorded in [release preparation](v1.3.0-release-preparation.md#owner-decision).
+It does not defer runtime/security checks or relax recovery/credential revocation.
+
 Review implementation based on develop b0a0ac2525cdc57e3535df06886a043078189e40
 and the independent review of PR #10 at dd066f6. Version stays 1.2.0. This work
 does not authorize production deployment. Revised Issue #3 removes web archives;

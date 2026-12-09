@@ -9,9 +9,14 @@ The independent v1.3.0 release is prepared but **not published or deployed**.
 Authentication, user administration, scoped tokens, API/media/proxy security and
 external backup support are integrated. The approved-release pipeline and
 image-based production example are documented in
-[release and deployment](docs/release-deployment.md). Application version remains
-1.2.0 until a separately approved release step. Physical Synology/Docker 20.10.3,
-proxy, migration and Dockhand/Restic/Garage acceptance remain pending; public
+[release and deployment](docs/release-deployment.md). Application version is
+1.3.0 on the release candidate; no tag, release or image has been published by
+this preparation. [Finalized English release notes](docs/release-notes-v1.3.0.md)
+and [manual release prerequisites](docs/v1.3.0-release-preparation.md) are ready
+for review. Physical Synology/Docker 20.10.3, proxy and runtime/security acceptance
+remain pending. Physical Dockhand/Restic/Garage backup integration and restore
+acceptance are owner-deferred to v2.0.0, not passed; current production inventory
+is owner-reported empty. Public
 exposure is not authorized by code/CI review. Build privately for review until an
 approved GHCR digest exists. HTTPS is required by default.
 
@@ -123,7 +128,7 @@ Environment names are case-insensitive. Existing variables remain supported.
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:////data/vorrat.db` | SQLAlchemy database URL |
 | `UPLOADS_DIR` | `/data/uploads` | Persistent image directory |
-| `OFF_USER_AGENT` | `Vorrat/0.1 (+https://github.com/TimberlAndRE-de/Vorrat)` | Open Food Facts contact |
+| `OFF_USER_AGENT` | `Vorrat/1.3.0 (+https://github.com/TimberlAndRE-de/Vorrat)` | Open Food Facts contact |
 | `OFF_BASE_URL` | `https://world.openfoodfacts.org` | Open Food Facts service |
 | `AUTH_DATABASE_URL` | `sqlite:////data/auth.db` | Separate identity store; never share the inventory/media path |
 | `AUTH_COOKIE_SECURE` | `true` | HTTPS-only, host-only HttpOnly SameSite=Strict cookie |
