@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime,timezone
 
 from fastapi import HTTPException
-from sqlalchemy import select,func,text,or_
+from sqlalchemy import select,func,text,or_,insert
 from sqlalchemy.orm import joinedload
 
 from app.models import AppSettings,Product,StockEntry,NotificationState,NotificationEvent,NotificationRevision
@@ -56,23 +56,28 @@ def synchronize(db):
     candidates=conditions(db)
     keys=[row['key'] for row in candidates]
     states={row.key:row for row in db.scalars(select(NotificationState).where(or_(NotificationState.active.is_(True),NotificationState.key.in_(keys))))}
+    criteria_by_key={item['key']:hashlib.sha256(json.dumps(item['criteria'],sort_keys=True).encode()).hexdigest() for item in candidates}
+    previous_ids=[state.event_id for key,state in states.items() if state.active and (key not in criteria_by_key or state.criteria!=criteria_by_key[key])]
+    previous_events={row.event_id:row for row in db.scalars(select(NotificationEvent).where(NotificationEvent.event_id.in_(previous_ids)))} if previous_ids else {}
+    new_events=[]
     active=set()
     for item in candidates:
         key=item['key'];active.add(key)
-        criteria=hashlib.sha256(json.dumps(item['criteria'],sort_keys=True).encode()).hexdigest()
+        criteria=criteria_by_key[key]
         state=states.get(key)
         if state and state.active and state.criteria==criteria:continue
         if state and state.active:
-            previous=db.scalar(select(NotificationEvent).where(NotificationEvent.event_id==state.event_id))
+            previous=previous_events.get(state.event_id)
             if previous:previous.active=False
         identifier=uuid.uuid4().hex
-        db.add(NotificationEvent(event_id=identifier,kind=item['kind'],created_at=int(time.time()),active=True,payload=item['payload']))
+        new_events.append(dict(event_id=identifier,kind=item['kind'],created_at=int(time.time()),active=True,payload=item['payload']))
         if state:
             state.criteria=criteria;state.active=True;state.event_id=identifier
         else:db.add(NotificationState(key=key,criteria=criteria,active=True,event_id=identifier))
     for key,state in states.items():
         if state.active and key not in active:
             state.active=False
-            previous=db.scalar(select(NotificationEvent).where(NotificationEvent.event_id==state.event_id))
+            previous=previous_events.get(state.event_id)
             if previous:previous.active=False
+    if new_events:db.execute(insert(NotificationEvent),new_events)
     db.commit()

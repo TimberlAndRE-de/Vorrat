@@ -178,6 +178,15 @@ jobs:
         working-directory: backend
         run: uv run python scripts/proxy_smoke_test.py vorrat
 
+      - name: Verify original v1.3.1 upgrade through baseline and all remediation migrations
+        run: |
+          git fetch --no-tags --depth=1 origin 3e8bc25b2da6484796f5962d46646abc909e1b30 971d723280dd0f15515ed4c1a03e0c60b933fc0c
+          uv run --project backend --frozen python backend/scripts/upgrade_chain_test.py vorrat
+
+      - name: Verify optional nonroot runtime and ownership-preserving external recovery
+        working-directory: backend
+        run: uv run python scripts/nonroot_runtime_test.py vorrat
+
       - name: Verify local OCR engine, resource limits and image footprint
         run: |
           docker run --rm --network none --entrypoint python vorrat -m scripts.ocr_resource_test

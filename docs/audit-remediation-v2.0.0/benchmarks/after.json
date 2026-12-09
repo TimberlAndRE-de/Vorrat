@@ -1,0 +1,390 @@
+{
+  "python": "3.12.16",
+  "sqlite": "3.53.4",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with",
+  "visible_cpus": 12,
+  "autoflush": false,
+  "cases": [
+    {
+      "batches": 100,
+      "products": 20,
+      "activity_rows": 200,
+      "retired_notification_states": 200,
+      "measurements": [
+        {
+          "name": "stock_limit_25",
+          "seconds": 0.00879,
+          "sql_calls": 2,
+          "sql_parameter_sets": 2,
+          "loaded_stock_rows": 25,
+          "python_peak_bytes": 148541,
+          "returned": 25,
+          "seconds_median_3": 0.00888
+        },
+        {
+          "name": "stock_full",
+          "seconds": 0.0407,
+          "sql_calls": 2,
+          "sql_parameter_sets": 2,
+          "loaded_stock_rows": 100,
+          "python_peak_bytes": 657473,
+          "returned": 100
+        },
+        {
+          "name": "activity_page_30",
+          "seconds": 0.006862,
+          "sql_calls": 1,
+          "sql_parameter_sets": 1,
+          "loaded_stock_rows": 0,
+          "python_peak_bytes": 137817
+        },
+        {
+          "name": "activity_product_page_30",
+          "seconds": 0.003724,
+          "sql_calls": 1,
+          "sql_parameter_sets": 1,
+          "loaded_stock_rows": 0,
+          "python_peak_bytes": 61046
+        },
+        {
+          "name": "notifications_cold",
+          "seconds": 0.084675,
+          "sql_calls": 8,
+          "sql_parameter_sets": 246,
+          "loaded_stock_rows": 100,
+          "python_peak_bytes": 714190,
+          "writer_reservation_seconds": 0.083958
+        },
+        {
+          "name": "notifications_unchanged",
+          "seconds": 0.030743,
+          "sql_calls": 6,
+          "sql_parameter_sets": 6,
+          "loaded_stock_rows": 100,
+          "python_peak_bytes": 297300,
+          "writer_reservation_seconds": 0.030342
+        },
+        {
+          "name": "notifications_horizon_changed",
+          "seconds": 0.092314,
+          "sql_calls": 10,
+          "sql_parameter_sets": 307,
+          "loaded_stock_rows": 100,
+          "python_peak_bytes": 821593,
+          "writer_reservation_seconds": 0.092
+        }
+      ],
+      "query_plans": {
+        "stock_product": [
+          [
+            3,
+            0,
+            61,
+            "SEARCH stock_entries USING INDEX ix_stock_entries_product_id (product_id=?)"
+          ]
+        ],
+        "activity_product": [
+          [
+            5,
+            0,
+            62,
+            "SEARCH household_activity USING INDEX ix_activity_product_lifetime_time (product_uuid=?)"
+          ]
+        ],
+        "notification_state": [
+          [
+            4,
+            0,
+            0,
+            "MULTI-INDEX OR"
+          ],
+          [
+            5,
+            4,
+            0,
+            "INDEX 1"
+          ],
+          [
+            11,
+            5,
+            60,
+            "SEARCH notification_states USING INDEX ix_notification_states_active (active=?)"
+          ],
+          [
+            16,
+            4,
+            0,
+            "INDEX 2"
+          ],
+          [
+            22,
+            16,
+            47,
+            "SEARCH notification_states USING INDEX sqlite_autoindex_notification_states_1 (key=?)"
+          ]
+        ]
+      },
+      "sqlite_allocated_bytes": 425984,
+      "target_index_bytes": {
+        "ix_activity_product_lifetime_time": 16384,
+        "ix_notification_states_active": 4096,
+        "ix_stock_entries_product_id": 4096
+      },
+      "process_peak_rss_kib": 77760
+    },
+    {
+      "batches": 1000,
+      "products": 200,
+      "activity_rows": 2000,
+      "retired_notification_states": 2000,
+      "measurements": [
+        {
+          "name": "stock_limit_25",
+          "seconds": 0.008967,
+          "sql_calls": 2,
+          "sql_parameter_sets": 2,
+          "loaded_stock_rows": 25,
+          "python_peak_bytes": 146709,
+          "returned": 25,
+          "seconds_median_3": 0.010233
+        },
+        {
+          "name": "stock_full",
+          "seconds": 0.223998,
+          "sql_calls": 2,
+          "sql_parameter_sets": 2,
+          "loaded_stock_rows": 1000,
+          "python_peak_bytes": 5337723,
+          "returned": 1000
+        },
+        {
+          "name": "activity_page_30",
+          "seconds": 0.005228,
+          "sql_calls": 1,
+          "sql_parameter_sets": 1,
+          "loaded_stock_rows": 0,
+          "python_peak_bytes": 125251
+        },
+        {
+          "name": "activity_product_page_30",
+          "seconds": 0.004024,
+          "sql_calls": 1,
+          "sql_parameter_sets": 1,
+          "loaded_stock_rows": 0,
+          "python_peak_bytes": 61410
+        },
+        {
+          "name": "notifications_cold",
+          "seconds": 0.660986,
+          "sql_calls": 8,
+          "sql_parameter_sets": 2406,
+          "loaded_stock_rows": 1000,
+          "python_peak_bytes": 4742107,
+          "writer_reservation_seconds": 0.660587
+        },
+        {
+          "name": "notifications_unchanged",
+          "seconds": 0.294295,
+          "sql_calls": 6,
+          "sql_parameter_sets": 6,
+          "loaded_stock_rows": 1000,
+          "python_peak_bytes": 2934942,
+          "writer_reservation_seconds": 0.293832
+        },
+        {
+          "name": "notifications_horizon_changed",
+          "seconds": 0.84899,
+          "sql_calls": 10,
+          "sql_parameter_sets": 3007,
+          "loaded_stock_rows": 1000,
+          "python_peak_bytes": 7853049,
+          "writer_reservation_seconds": 0.848657
+        }
+      ],
+      "query_plans": {
+        "stock_product": [
+          [
+            3,
+            0,
+            61,
+            "SEARCH stock_entries USING INDEX ix_stock_entries_product_id (product_id=?)"
+          ]
+        ],
+        "activity_product": [
+          [
+            5,
+            0,
+            62,
+            "SEARCH household_activity USING INDEX ix_activity_product_lifetime_time (product_uuid=?)"
+          ]
+        ],
+        "notification_state": [
+          [
+            4,
+            0,
+            0,
+            "MULTI-INDEX OR"
+          ],
+          [
+            5,
+            4,
+            0,
+            "INDEX 1"
+          ],
+          [
+            11,
+            5,
+            60,
+            "SEARCH notification_states USING INDEX ix_notification_states_active (active=?)"
+          ],
+          [
+            16,
+            4,
+            0,
+            "INDEX 2"
+          ],
+          [
+            22,
+            16,
+            47,
+            "SEARCH notification_states USING INDEX sqlite_autoindex_notification_states_1 (key=?)"
+          ]
+        ]
+      },
+      "sqlite_allocated_bytes": 2625536,
+      "target_index_bytes": {
+        "ix_activity_product_lifetime_time": 126976,
+        "ix_notification_states_active": 32768,
+        "ix_stock_entries_product_id": 16384
+      },
+      "process_peak_rss_kib": 99176
+    },
+    {
+      "batches": 5000,
+      "products": 1000,
+      "activity_rows": 10000,
+      "retired_notification_states": 10000,
+      "measurements": [
+        {
+          "name": "stock_limit_25",
+          "seconds": 0.010629,
+          "sql_calls": 2,
+          "sql_parameter_sets": 2,
+          "loaded_stock_rows": 25,
+          "python_peak_bytes": 145883,
+          "returned": 25,
+          "seconds_median_3": 0.010812
+        },
+        {
+          "name": "stock_full",
+          "seconds": 0.939341,
+          "sql_calls": 2,
+          "sql_parameter_sets": 2,
+          "loaded_stock_rows": 5000,
+          "python_peak_bytes": 26883833,
+          "returned": 5000
+        },
+        {
+          "name": "activity_page_30",
+          "seconds": 0.005179,
+          "sql_calls": 1,
+          "sql_parameter_sets": 1,
+          "loaded_stock_rows": 0,
+          "python_peak_bytes": 125867
+        },
+        {
+          "name": "activity_product_page_30",
+          "seconds": 0.00474,
+          "sql_calls": 1,
+          "sql_parameter_sets": 1,
+          "loaded_stock_rows": 0,
+          "python_peak_bytes": 61014
+        },
+        {
+          "name": "notifications_cold",
+          "seconds": 3.617488,
+          "sql_calls": 8,
+          "sql_parameter_sets": 12006,
+          "loaded_stock_rows": 5000,
+          "python_peak_bytes": 22967477,
+          "writer_reservation_seconds": 3.617061
+        },
+        {
+          "name": "notifications_unchanged",
+          "seconds": 1.605986,
+          "sql_calls": 6,
+          "sql_parameter_sets": 6,
+          "loaded_stock_rows": 5000,
+          "python_peak_bytes": 15972648,
+          "writer_reservation_seconds": 1.605517
+        },
+        {
+          "name": "notifications_horizon_changed",
+          "seconds": 4.725577,
+          "sql_calls": 10,
+          "sql_parameter_sets": 15007,
+          "loaded_stock_rows": 5000,
+          "python_peak_bytes": 39472190,
+          "writer_reservation_seconds": 4.725222
+        }
+      ],
+      "query_plans": {
+        "stock_product": [
+          [
+            3,
+            0,
+            61,
+            "SEARCH stock_entries USING INDEX ix_stock_entries_product_id (product_id=?)"
+          ]
+        ],
+        "activity_product": [
+          [
+            5,
+            0,
+            62,
+            "SEARCH household_activity USING INDEX ix_activity_product_lifetime_time (product_uuid=?)"
+          ]
+        ],
+        "notification_state": [
+          [
+            4,
+            0,
+            0,
+            "MULTI-INDEX OR"
+          ],
+          [
+            5,
+            4,
+            0,
+            "INDEX 1"
+          ],
+          [
+            11,
+            5,
+            60,
+            "SEARCH notification_states USING INDEX ix_notification_states_active (active=?)"
+          ],
+          [
+            16,
+            4,
+            0,
+            "INDEX 2"
+          ],
+          [
+            22,
+            16,
+            47,
+            "SEARCH notification_states USING INDEX sqlite_autoindex_notification_states_1 (key=?)"
+          ]
+        ]
+      },
+      "sqlite_allocated_bytes": 12357632,
+      "target_index_bytes": {
+        "ix_activity_product_lifetime_time": 622592,
+        "ix_notification_states_active": 151552,
+        "ix_stock_entries_product_id": 61440
+      },
+      "process_peak_rss_kib": 187636
+    }
+  ]
+}

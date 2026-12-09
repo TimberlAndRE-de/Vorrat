@@ -117,15 +117,14 @@ def test_clean_404_is_a_miss_and_is_not_retried(monkeypatch):
     assert calls["n"] == 1
 
 
-def test_malformed_response_is_a_miss_not_an_outage(monkeypatch):
-    """An HTML rate-limit page instead of JSON is a response we did get, just
-    not a usable one -- answered as "not found", never escalated."""
+def test_malformed_response_is_an_error_not_a_cached_miss(monkeypatch):
+    """Malformed metadata must remain retryable and never poison the cache."""
 
     def _always_malformed(_n):
         raise ValueError("simulated JSON decode failure")
 
     calls = _stub_request(monkeypatch, _always_malformed)
-    assert asyncio.run(off_client._fetch_off("888")) is None
+    assert asyncio.run(off_client._fetch_off("888")) is _ERROR
     assert calls["n"] == _MAX_ATTEMPTS
 
 

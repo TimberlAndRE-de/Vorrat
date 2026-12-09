@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, update
+from sqlalchemy import case, or_, func, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
@@ -64,6 +64,17 @@ def _status(expiry: date | None, expiring_soon_days: int, does_not_spoil: bool =
     return "ok"
 
 
+def _effective_expiry_sql():
+    raw=func.date(StockEntry.opened_at,func.printf('%+d days',Product.default_open_shelf_life_days))
+    opened=case(
+        (or_(StockEntry.opened_at.is_(None),Product.default_open_shelf_life_days.is_(None)),None),
+        (or_(raw.is_(None),raw<'0001-01-01'),case((Product.default_open_shelf_life_days<0,date.min),else_=date.max)),
+        else_=raw)
+    return case((StockEntry.best_before_date.is_(None),opened),
+        (opened.is_(None),StockEntry.best_before_date),
+        (StockEntry.best_before_date<opened,StockEntry.best_before_date),else_=opened)
+
+
 def _query_stock(
     db: Session,
     location_id: int | None = None,
@@ -95,29 +106,15 @@ def _query_stock(
         query = query.filter(Product.category_id == category_id)
 
     expiring_soon_days = get_app_settings(db).expiring_soon_days
-    # Effective expiry (earlier of best_before_date and opened_at + open
-    # shelf life -- see _effective_expiry) depends on the joined Product's
-    # default_open_shelf_life_days, so it can't be filtered/ordered at the
-    # SQL level without duplicating that date arithmetic in raw SQL. Instead,
-    # every match from the SQL filters above is loaded once and
-    # filtering/sorting/pagination below all happen in Python against the
-    # same _effective_expiry used for status -- keeping it the single source
-    # of truth (#225: an opened entry with no best_before_date used to be
-    # invisible to expiring_within_days even though /api/stats already
-    # counted it as expiring_soon).
-    rows = [
-        (entry, _effective_expiry(entry.best_before_date, entry.opened_at, entry.product.default_open_shelf_life_days))
-        for entry in query.all()
-    ]
-
+    expiry_expression=_effective_expiry_sql()
     if expiring_within_days is not None:
-        cutoff = date.today() + timedelta(days=expiring_within_days)
-        rows = [(entry, expiry) for entry, expiry in rows if expiry is not None and expiry <= cutoff]
-
-    # id is a tiebreaker so pagination stays stable across pages when
-    # multiple entries share the same effective expiry (or are all null).
-    rows.sort(key=lambda row: (row[1] is None, row[1] or date.max, row[0].id))
-    rows = rows[offset : offset + limit] if limit is not None else rows[offset:]
+        cutoff=date.today()+timedelta(days=expiring_within_days)
+        query=query.filter(expiry_expression.is_not(None),expiry_expression<=cutoff)
+    # Apply filtering/order/pagination in SQLite, before constructing ORM rows.
+    # Keep the original null-last expiry/id ordering exactly.
+    query=query.order_by(expiry_expression.is_(None),expiry_expression,StockEntry.id).offset(offset)
+    if limit is not None:query=query.limit(limit)
+    rows=[(entry,_effective_expiry(entry.best_before_date,entry.opened_at,entry.product.default_open_shelf_life_days)) for entry in query.all()]
 
     items = []
     for entry, expiry in rows:

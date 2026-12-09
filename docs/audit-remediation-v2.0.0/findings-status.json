@@ -1,0 +1,555 @@
+{
+  "schema_version": 1,
+  "repository": "TimberlAndRE-de/Vorrat",
+  "application_version": "1.3.1",
+  "planned_release": "2.0.0",
+  "original_audit_commit": "d6318a7f34362226660ce59624675414f728062c",
+  "original_audit_recommendation": "NO-GO (unchanged)",
+  "assessment": "Remediation candidate for independent review, not release authorization. Final integration validation in progress.",
+  "release_authorized": false,
+  "findings": [
+    {
+      "id": "TECH-001",
+      "original_title": "Stale numeric-ID writes can change a replacement batch or undo another consumption",
+      "original_severity": "High",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "A",
+      "implemented_behavior": "Captured UUID/revision assertions, atomic bulk validation and stable idempotent Undo operation receipts.",
+      "relevant_files": [
+        "backend/app/preconditions.py",
+        "backend/app/routers/stock.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/activity.py",
+        "backend/alembic/versions/e020260001_integrity.py",
+        "frontend/lib/api/client.dart"
+      ],
+      "implementation_commits": [
+        "c1de223f0a2d56242e9cba22a32a9e1e2a2a623f",
+        "c86be578f97e96904e1bd71fd17a624e544ed64e"
+      ],
+      "regression_tests": [
+        "backend/tests/test_inventory_integrity.py",
+        "frontend/test/inventory_preconditions_test.dart",
+        "frontend/test/conflict_review_test.dart",
+        "backend/scripts/external_recovery_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-a.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-002",
+      "original_title": "Merges and unit edits reinterpret stock quantities without conversion",
+      "original_severity": "High",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "A",
+      "implemented_behavior": "Exact-unit merges only; reject reinterpretation of stock/history/shopping/default amount settings.",
+      "relevant_files": [
+        "backend/app/preconditions.py",
+        "backend/app/routers/stock.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/activity.py",
+        "backend/alembic/versions/e020260001_integrity.py",
+        "frontend/lib/api/client.dart"
+      ],
+      "implementation_commits": [
+        "c1de223f0a2d56242e9cba22a32a9e1e2a2a623f",
+        "c86be578f97e96904e1bd71fd17a624e544ed64e"
+      ],
+      "regression_tests": [
+        "backend/tests/test_inventory_integrity.py",
+        "frontend/test/inventory_preconditions_test.dart",
+        "frontend/test/conflict_review_test.dart",
+        "backend/scripts/external_recovery_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-a.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-003",
+      "original_title": "CSV export/import loses use-by date semantics",
+      "original_severity": "Medium",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "B",
+      "implemented_behavior": "CSV round trips all four date kinds, opened shelf life and nonspoil semantics; legacy default documented.",
+      "relevant_files": [
+        "frontend/lib/util/numeric_input.dart",
+        "frontend/lib/widgets/add_batch_sheet.dart",
+        "frontend/lib/widgets/date_assistance.dart",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py"
+      ],
+      "implementation_commits": [
+        "0b4a7ccd178884564a6624f793b1303e414a6687"
+      ],
+      "regression_tests": [
+        "backend/tests/test_expiry_csv_and_boundaries.py",
+        "frontend/test/numeric_input_test.dart",
+        "frontend/test/numeric_forms_test.dart",
+        "frontend/test/batch_form_regressions_test.dart"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-b.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-004",
+      "original_title": "Low-stock equality differs between notifications, statistics and shopping",
+      "original_severity": "Medium",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "B",
+      "implemented_behavior": "Inclusive threshold across consumers with shared relative binary rounding margin and retained acknowledgements.",
+      "relevant_files": [
+        "frontend/lib/util/numeric_input.dart",
+        "frontend/lib/widgets/add_batch_sheet.dart",
+        "frontend/lib/widgets/date_assistance.dart",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py"
+      ],
+      "implementation_commits": [
+        "0b4a7ccd178884564a6624f793b1303e414a6687"
+      ],
+      "regression_tests": [
+        "backend/tests/test_expiry_csv_and_boundaries.py",
+        "frontend/test/numeric_input_test.dart",
+        "frontend/test/numeric_forms_test.dart",
+        "frontend/test/batch_form_regressions_test.dart"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-b.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-005",
+      "original_title": "Remote product-image retrieval holds the inventory writer reservation",
+      "original_severity": "Medium",
+      "original_blocking": false,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "C",
+      "implemented_behavior": "Stage external image work before writer reservation, revalidate snapshots and publish durable unique files conservatively.",
+      "relevant_files": [
+        "backend/app/off_client.py",
+        "backend/app/activity.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py",
+        "backend/app/schemas.py",
+        "backend/alembic/versions/e020260002_hardening_indexes.py"
+      ],
+      "implementation_commits": [
+        "Package C implementation commit recorded in its Draft PR"
+      ],
+      "regression_tests": [
+        "backend/tests/test_off_response_security.py",
+        "backend/tests/test_staged_image_transactions.py",
+        "backend/tests/test_patch_nulls_and_sql_paging.py",
+        "backend/scripts/upgrade_chain_test.py",
+        "backend/scripts/nonroot_runtime_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-c.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-006",
+      "original_title": "Activity product filters conflate different product lifetimes",
+      "original_severity": "Medium",
+      "original_blocking": false,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "A",
+      "implemented_behavior": "Future activity product UUID and lifetime filters; uncertain legacy ownership remains explicit.",
+      "relevant_files": [
+        "backend/app/preconditions.py",
+        "backend/app/routers/stock.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/activity.py",
+        "backend/alembic/versions/e020260001_integrity.py",
+        "frontend/lib/api/client.dart"
+      ],
+      "implementation_commits": [
+        "c1de223f0a2d56242e9cba22a32a9e1e2a2a623f",
+        "c86be578f97e96904e1bd71fd17a624e544ed64e"
+      ],
+      "regression_tests": [
+        "backend/tests/test_inventory_integrity.py",
+        "frontend/test/inventory_preconditions_test.dart",
+        "frontend/test/conflict_review_test.dart",
+        "backend/scripts/external_recovery_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-a.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-007",
+      "original_title": "Explicit null for required PATCH fields reaches database errors",
+      "original_severity": "Low",
+      "original_blocking": false,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "C",
+      "implemented_behavior": "Explicit null rejected for nonnullable PATCH fields while omission/intentional clearing retain their semantics.",
+      "relevant_files": [
+        "backend/app/off_client.py",
+        "backend/app/activity.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py",
+        "backend/app/schemas.py",
+        "backend/alembic/versions/e020260002_hardening_indexes.py"
+      ],
+      "implementation_commits": [
+        "Package C implementation commit recorded in its Draft PR"
+      ],
+      "regression_tests": [
+        "backend/tests/test_off_response_security.py",
+        "backend/tests/test_staged_image_transactions.py",
+        "backend/tests/test_patch_nulls_and_sql_paging.py",
+        "backend/scripts/upgrade_chain_test.py",
+        "backend/scripts/nonroot_runtime_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-c.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-008",
+      "original_title": "Limited stock reads load all rows; notification rearming produces N+1 SQL under a writer lock",
+      "original_severity": "Medium",
+      "original_blocking": false,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "C",
+      "implemented_behavior": "SQL pagination and exact expiry parity; batched notification updates and measured targeted indexes.",
+      "relevant_files": [
+        "backend/app/off_client.py",
+        "backend/app/activity.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py",
+        "backend/app/schemas.py",
+        "backend/alembic/versions/e020260002_hardening_indexes.py"
+      ],
+      "implementation_commits": [
+        "Package C implementation commit recorded in its Draft PR"
+      ],
+      "regression_tests": [
+        "backend/tests/test_off_response_security.py",
+        "backend/tests/test_staged_image_transactions.py",
+        "backend/tests/test_patch_nulls_and_sql_paging.py",
+        "backend/scripts/upgrade_chain_test.py",
+        "backend/scripts/nonroot_runtime_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-c.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "TECH-009",
+      "original_title": "Deleting an out-of-stock product silently removes its consumption history",
+      "original_severity": "High",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "A",
+      "implemented_behavior": "Product tombstones retain original consumption/waste history and archived media; no ordinary purge.",
+      "relevant_files": [
+        "backend/app/preconditions.py",
+        "backend/app/routers/stock.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/activity.py",
+        "backend/alembic/versions/e020260001_integrity.py",
+        "frontend/lib/api/client.dart"
+      ],
+      "implementation_commits": [
+        "c1de223f0a2d56242e9cba22a32a9e1e2a2a623f",
+        "c86be578f97e96904e1bd71fd17a624e544ed64e"
+      ],
+      "regression_tests": [
+        "backend/tests/test_inventory_integrity.py",
+        "frontend/test/inventory_preconditions_test.dart",
+        "frontend/test/conflict_review_test.dart",
+        "backend/scripts/external_recovery_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-a.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "SEC-001",
+      "original_title": "Open Food Facts JSON downloads have no application response-size or shape bound",
+      "original_severity": "Medium",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "C",
+      "implemented_behavior": "Bounded streamed/decoded OFF metadata, strict shape/field validation and a total retry deadline; errors not cached.",
+      "relevant_files": [
+        "backend/app/off_client.py",
+        "backend/app/activity.py",
+        "backend/app/routers/products.py",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py",
+        "backend/app/schemas.py",
+        "backend/alembic/versions/e020260002_hardening_indexes.py"
+      ],
+      "implementation_commits": [
+        "Package C implementation commit recorded in its Draft PR"
+      ],
+      "regression_tests": [
+        "backend/tests/test_off_response_security.py",
+        "backend/tests/test_staged_image_transactions.py",
+        "backend/tests/test_patch_nulls_and_sql_paging.py",
+        "backend/scripts/upgrade_chain_test.py",
+        "backend/scripts/nonroot_runtime_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-c.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "SEC-002",
+      "original_title": "Runtime and OCR worker run as root with resource limits but no privilege separation",
+      "original_severity": "Low",
+      "original_blocking": false,
+      "status": "Partially remediated",
+      "independently_accepted": false,
+      "package": "C",
+      "implemented_behavior": "Optional nonroot/read-only/capability-free candidate and synthetic validation; physical activation deliberately deferred.",
+      "relevant_files": [
+        "deploy/compose.hardening.candidate.yml",
+        "docs/runtime-hardening.md",
+        "backend/scripts/nonroot_runtime_test.py"
+      ],
+      "implementation_commits": [
+        "Package C implementation commit recorded in its Draft PR"
+      ],
+      "regression_tests": [
+        "backend/tests/test_off_response_security.py",
+        "backend/tests/test_staged_image_transactions.py",
+        "backend/tests/test_patch_nulls_and_sql_paging.py",
+        "backend/scripts/upgrade_chain_test.py",
+        "backend/scripts/nonroot_runtime_test.py"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-c.md"
+      ],
+      "remaining_limitations": [
+        "Default production image UID remains unchanged; existing Synology bind-mount ownership is unverified.",
+        "OCR/decoders share application data privileges; resource limits are not an OS sandbox."
+      ],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": "Activate only after separately authorized physical UID/GID, ownership, DSM/Engine 20.10.3 and external recovery acceptance; do not blindly chown/chmod live data."
+    },
+    {
+      "id": "UX-001",
+      "original_title": "Batch entry sheet overflows with a keyboard or landscape viewport",
+      "original_severity": "Medium",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "B",
+      "implemented_behavior": "Keyboard-aware constrained scrolling, reachable actions and large-text/landscape coverage.",
+      "relevant_files": [
+        "frontend/lib/util/numeric_input.dart",
+        "frontend/lib/widgets/add_batch_sheet.dart",
+        "frontend/lib/widgets/date_assistance.dart",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py"
+      ],
+      "implementation_commits": [
+        "0b4a7ccd178884564a6624f793b1303e414a6687"
+      ],
+      "regression_tests": [
+        "backend/tests/test_expiry_csv_and_boundaries.py",
+        "frontend/test/numeric_input_test.dart",
+        "frontend/test/numeric_forms_test.dart",
+        "frontend/test/batch_form_regressions_test.dart"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-b.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "UX-002",
+      "original_title": "Invalid or comma-decimal amount input silently saves quantity one",
+      "original_severity": "High",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "B",
+      "implemented_behavior": "Shared finite decimal validation, explicit ambiguous grouping rejection and full-precision editable values.",
+      "relevant_files": [
+        "frontend/lib/util/numeric_input.dart",
+        "frontend/lib/widgets/add_batch_sheet.dart",
+        "frontend/lib/widgets/date_assistance.dart",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py"
+      ],
+      "implementation_commits": [
+        "0b4a7ccd178884564a6624f793b1303e414a6687"
+      ],
+      "regression_tests": [
+        "backend/tests/test_expiry_csv_and_boundaries.py",
+        "frontend/test/numeric_input_test.dart",
+        "frontend/test/numeric_forms_test.dart",
+        "frontend/test/batch_form_regressions_test.dart"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-b.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "UX-003",
+      "original_title": "Use-by dates are displayed as best-before in the ordinary batch list",
+      "original_severity": "Medium",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "B",
+      "implemented_behavior": "Stored/unknown/derived date kinds remain explicit in DE/EN displays and forms.",
+      "relevant_files": [
+        "frontend/lib/util/numeric_input.dart",
+        "frontend/lib/widgets/add_batch_sheet.dart",
+        "frontend/lib/widgets/date_assistance.dart",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py"
+      ],
+      "implementation_commits": [
+        "0b4a7ccd178884564a6624f793b1303e414a6687"
+      ],
+      "regression_tests": [
+        "backend/tests/test_expiry_csv_and_boundaries.py",
+        "frontend/test/numeric_input_test.dart",
+        "frontend/test/numeric_forms_test.dart",
+        "frontend/test/batch_form_regressions_test.dart"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-b.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "UX-004",
+      "original_title": "Calendar bounds exclude valid stored/OCR dates",
+      "original_severity": "Medium",
+      "original_blocking": true,
+      "status": "Implemented and tested",
+      "independently_accepted": false,
+      "package": "B",
+      "implemented_behavior": "Stored dates across years 0001–9999 remain editable without clamping; valid calendar checks.",
+      "relevant_files": [
+        "frontend/lib/util/numeric_input.dart",
+        "frontend/lib/widgets/add_batch_sheet.dart",
+        "frontend/lib/widgets/date_assistance.dart",
+        "backend/app/routers/stock.py",
+        "backend/app/notifications.py"
+      ],
+      "implementation_commits": [
+        "0b4a7ccd178884564a6624f793b1303e414a6687"
+      ],
+      "regression_tests": [
+        "backend/tests/test_expiry_csv_and_boundaries.py",
+        "frontend/test/numeric_input_test.dart",
+        "frontend/test/numeric_forms_test.dart",
+        "frontend/test/batch_form_regressions_test.dart"
+      ],
+      "evidence": [
+        "integration-validation.md",
+        "package-b.md"
+      ],
+      "remaining_limitations": [],
+      "residual_risk": "Requires independent review and physical acceptance; implementation does not authorize release.",
+      "proposed_deferral": null
+    },
+    {
+      "id": "REL-001",
+      "original_title": "Physical v2.0.0 upgrade, security and recovery acceptance has not been evidenced",
+      "original_severity": "High",
+      "original_blocking": true,
+      "status": "Outstanding physical acceptance",
+      "independently_accepted": false,
+      "package": null,
+      "implemented_behavior": "No physical acceptance performed or release authorized.",
+      "relevant_files": [
+        "docs/production-acceptance.md"
+      ],
+      "implementation_commits": [],
+      "regression_tests": [],
+      "evidence": [
+        "integration-validation.md"
+      ],
+      "remaining_limitations": [
+        "Synology/Docker 20.10.3/Dockhand runtime/security",
+        "Physical Restic/Garage backup/restore",
+        "Camera/native/PWA/browser accessibility",
+        "Existing n8n integration acceptance"
+      ],
+      "residual_risk": "Physical release gate remains outstanding; no production readiness or release authorization.",
+      "proposed_deferral": "Separate authorized physical validation; never mark these checks passed from synthetic CI."
+    }
+  ]
+}

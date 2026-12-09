@@ -146,7 +146,7 @@ class _FakeStreamResponse:
     def raise_for_status(self):
         pass
 
-    def iter_bytes(self):
+    def iter_bytes(self,chunk_size=None):
         yield from self._chunks
 
     def __enter__(self):
