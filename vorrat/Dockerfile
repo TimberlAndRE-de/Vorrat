@@ -23,12 +23,17 @@ COPY backend/pyproject.toml backend/uv.lock /app/
 # package.
 RUN uv sync --frozen --no-install-project --no-dev
 
+FROM backend-builder AS ocr-models
+COPY backend/ocr-models.json /ocr-models.json
+COPY backend/scripts/fetch_ocr_models.py /fetch-ocr-models.py
+RUN python3 /fetch-ocr-models.py /ocr-models.json /ocr-data
+
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runtime
 
 # Upgrade first so patched Alpine packages (e.g. libssl3, libcurl security
 # fixes released after this base tag) land in the final image instead
 # of whatever was current when the base image was published.
-RUN apk upgrade --no-cache && apk add --no-cache python3
+RUN apk upgrade --no-cache && apk add --no-cache python3 tesseract-ocr
 
 # Run straight from the source tree (no package install step) so that
 # copying the Flutter web build into app/static below lands where main.py
@@ -37,6 +42,7 @@ WORKDIR /app
 COPY backend/ /app
 COPY LICENSE /app/LICENSE
 COPY --from=backend-builder /app/.venv /app/.venv
+COPY --from=ocr-models /ocr-data /app/ocr-data
 ENV PATH="/app/.venv/bin:${PATH}"
 COPY --from=webbuilder /src/build/web /app/app/static
 ENV DATABASE_URL=sqlite:////data/vorrat.db UPLOADS_DIR=/data/uploads AUTH_DATABASE_URL=sqlite:////data/auth.db

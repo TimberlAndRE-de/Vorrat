@@ -135,6 +135,7 @@ class StockItem {
   final int id;
   final String? batchUuid;
   final String? productUuid;
+  final String expiryKind;
   final int productId;
   final int? locationId;
   final double amount;
@@ -163,6 +164,7 @@ class StockItem {
     required this.id,
     this.batchUuid,
     this.productUuid,
+    this.expiryKind='best_before',
     required this.productId,
     required this.amount,
     required this.productName,
@@ -183,6 +185,7 @@ class StockItem {
         id: json['id'],
         batchUuid: json['batch_uuid'],
         productUuid: json['product_uuid'],
+        expiryKind: json['expiry_kind'] ?? 'best_before',
         productId: json['product_id'],
         locationId: json['location_id'],
         amount: (json['amount'] as num).toDouble(),
@@ -292,12 +295,14 @@ class AppSettingsData {
   // ISO 4217 code used purely to format prices for display (#324) -- nothing
   // is converted anywhere, so this is a label, not a unit.
   final String currency;
+  final bool notificationsEnabled;
 
-  AppSettingsData({required this.expiringSoonDays, required this.currency});
+  AppSettingsData({required this.expiringSoonDays, required this.currency,this.notificationsEnabled=false});
 
   factory AppSettingsData.fromJson(Map<String, dynamic> json) => AppSettingsData(
         expiringSoonDays: json['expiring_soon_days'],
         currency: json['currency'] ?? 'EUR',
+        notificationsEnabled:json['notifications_enabled'] ?? false,
       );
 }
 

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../api/client.dart';
 import '../l10n/app_localizations.dart';
 import '../widgets/private_image.dart';
+import '../widgets/date_assistance.dart';
 
 /// A batch is selected explicitly. No product-level photo attachment exists.
 class BatchPhotosScreen extends StatefulWidget {
@@ -187,6 +188,21 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
     }
   }
 
+  Future<void> _recognize(Map<String,dynamic> photo) async {
+    if(!_current || _busy || widget.batchUuid==null) return;
+    setState((){_busy=true;_failed=false;});
+    try {
+      final api=context.read<ApiClient>();
+      final result=await api.ocrPhoto(widget.stockId,photo['id'] as String,widget.batchUuid!);
+      if(!mounted || !_current || result['batch_uuid']!=widget.batchUuid) return;
+      final selected=await chooseDate(context,(result['candidates'] as List).cast<Map<String,dynamic>>(),previousDate:result['previous_date'] as String?);
+      if(!_current || selected==null) return;
+      await api.confirmExpiry(widget.stockId,widget.batchUuid!,previousDate:result['previous_date'] as String?,previousKind:result['previous_kind'] as String,
+        date:selected.date.toIso8601String().split('T').first,kind:selected.kind,source:'ocr');
+    } catch(_) {if(_current)setState(()=>_failed=true);}
+    finally {if(_current)setState(()=>_busy=false);}
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -324,6 +340,7 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
                       icon: const Icon(Icons.delete_outline),
                     ),
                   ),
+                  if(widget.batchUuid!=null) TextButton.icon(onPressed:_busy?null:()=>_recognize(photo),icon:const Icon(Icons.document_scanner),label:Text(l10n.smartReadLabel)),
                 ],
               ),
             ),

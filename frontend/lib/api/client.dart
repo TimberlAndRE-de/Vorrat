@@ -17,9 +17,13 @@ class BarcodeLookupResult {
   final String source; // local | off | none
   final Product? localProduct;
   final ProductPrefill? prefill;
+  final List<Map<String,dynamic>> dateCandidates;
+  final String? canonicalBarcode, lot;
 
-  BarcodeLookupResult({required this.source, this.localProduct, this.prefill});
+  BarcodeLookupResult({required this.source, this.localProduct, this.prefill, this.dateCandidates=const [], this.canonicalBarcode, this.lot});
 }
+
+bool isGs1Code(String code) => code.startsWith(']d2') || code.startsWith(']C1') || code.startsWith('(01)');
 
 /// Thrown for any non-2xx response so callers' try/catch actually sees
 /// backend errors instead of silently treating them as success.
@@ -1112,17 +1116,26 @@ class ApiClient extends ChangeNotifier {
   }
 
   Future<BarcodeLookupResult> lookupBarcode(String code) async {
+    var lookupCode=code;
+    List<Map<String,dynamic>> candidates=[];
+    String? lot;
+    if(isGs1Code(code)) {
+      final parsed=jsonDecode((await _post('/api/barcode/interpret',{'code':code})).body) as Map<String,dynamic>;
+      lookupCode=parsed['barcode'] as String;
+      candidates=(parsed['candidates'] as List).cast<Map<String,dynamic>>();
+      lot=parsed['lot'] as String?;
+    }
     // Deliberately bypasses [_get]: a 404 here is a genuine "no such
     // barcode" answer to act on, not a failure to throw for. Every other
     // non-2xx still becomes an [ApiException] via [_checked] below.
     final res = await _request(
       () => _transport
-          .get(_uri('/api/barcode/${Uri.encodeComponent(code)}'))
+          .get(_uri('/api/barcode/${Uri.encodeComponent(lookupCode)}'))
           .timeout(_timeout),
       allowNotFound: true,
     );
     if (res.statusCode == 404) {
-      return BarcodeLookupResult(source: 'none');
+      return BarcodeLookupResult(source: 'none', dateCandidates:candidates,canonicalBarcode:lookupCode,lot:lot);
     }
     _check(res);
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -1131,13 +1144,41 @@ class ApiClient extends ChangeNotifier {
       return BarcodeLookupResult(
         source: source,
         localProduct: Product.fromJson(body['product']),
+        dateCandidates:candidates,canonicalBarcode:lookupCode,lot:lot,
       );
     }
     return BarcodeLookupResult(
       source: source,
       prefill: ProductPrefill.fromJson(body['product']),
+      dateCandidates:candidates,canonicalBarcode:lookupCode,lot:lot,
     );
   }
+
+  Future<Map<String,dynamic>> ocrDraft(List<int> bytes,String filename,String draft) async {
+    final owner=currentUser?['account_id'];
+    if(owner==null || _identityBusy) throw StaleSessionResponse();
+    final request=http.MultipartRequest('POST',_uri('/api/ocr/expiry-label'))
+      ..headers.addAll({'X-Vorrat-Account':'$owner','X-Vorrat-Draft':draft})
+      ..files.add(http.MultipartFile.fromBytes('file',bytes,filename:filename,
+        contentType:bytes.length>=4 && bytes[0]==137 && bytes[1]==80 ? http.MediaType('image','png'):_imageContentType(filename)));
+    return jsonDecode((await _multipart(request)).body) as Map<String,dynamic>;
+  }
+  Future<Map<String,dynamic>> ocrPhoto(int id,String photo,String batchUuid) async => jsonDecode((await _request(() => _transport.post(
+    _uri('/api/stock/$id/photos/$photo/ocr'),headers:{'X-Vorrat-Batch':batchUuid}).timeout(const Duration(seconds:20)))).body) as Map<String,dynamic>;
+  Future<void> confirmExpiry(int id,String batchUuid,{required String? previousDate,required String previousKind,
+    required String date,required String kind,required String source,Map<String,dynamic>? updates}) async {
+    await _request(() => _transport.patch(_uri('/api/stock/$id/expiry-confirmation'),headers:{'X-Vorrat-Batch':batchUuid,'content-type':'application/json'},
+      body:jsonEncode({'batch_uuid':batchUuid,'previous_date':previousDate,'previous_kind':previousKind,'date':date,'date_kind':kind,'source':source,'confirmed':true,'updates':?updates})).timeout(_timeout));
+  }
+  Future<Map<String,dynamic>> notificationPreferences() async => jsonDecode((await _get('/api/auth/notification-preferences')).body) as Map<String,dynamic>;
+  Future<void> saveNotificationPreferences(Map<String,bool> changes) async {
+    final owner=currentUser?['account_id'];
+    if(owner==null || _identityBusy) throw StaleSessionResponse();
+    await _request(() => _transport.patch(_uri('/api/auth/notification-preferences'),headers:{'X-Vorrat-Account':'$owner','content-type':'application/json'},body:jsonEncode(changes)).timeout(_timeout));
+  }
+  Future<Map<String,dynamic>> notificationEvents({int? after}) async => jsonDecode((await _get('/api/notification-events',{'after': ?after?.toString()})).body) as Map<String,dynamic>;
+  Future<void> acknowledgeNotification(String event) async { await _post('/api/notification-events/$event/ack'); }
+  Future<void> setHouseholdNotifications(bool enabled) async { await _patch('/api/settings',{'notifications_enabled':enabled}); }
 }
 
 class _PhotoUploadRequest extends http.MultipartRequest {

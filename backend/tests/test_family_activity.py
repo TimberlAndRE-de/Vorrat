@@ -258,9 +258,9 @@ def test_real_inventory_migration_preserves_legacy_consumption_without_fabricate
     command.upgrade(config, 'head')
     with sqlite3.connect(path) as db:
         rows = db.execute('SELECT * FROM stock_entries').fetchall()
-        assert [row[:-1] for row in rows] == original_stock
-        assert all(len(row[-1]) == 36 for row in rows)
-        assert [row[:-1] for row in db.execute('SELECT * FROM consumption_log')] == original_consumption
+        assert [row[:len(original_stock[0])] for row in rows] == original_stock
+        assert all(len(row[0]) == 36 for row in db.execute('SELECT batch_uuid FROM stock_entries'))
+        assert [row[:len(original_consumption[0])] for row in db.execute('SELECT * FROM consumption_log')] == original_consumption
         row = db.execute('SELECT actor_id,actor_name,product_name,quantity,unit,source,"after" FROM household_activity').fetchone()
         assert row[:6] == (None, None, 'Original product', 0.5, 'kg', 'legacy')
         assert json.loads(row[6]) == {'price': 4.5, 'reason': 'used'}
@@ -280,6 +280,7 @@ def test_identity_v3_upgrade_preserves_sessions_passwords_and_tokens(client):
         secrets = [(t.secret_hash, t.expires_at, t.scopes) for t in db.scalars(select(IntegrationToken))]
     with auth.auth_engine.begin() as connection:
         connection.exec_driver_sql('DROP TABLE personal_preferences')
+        connection.exec_driver_sql('DROP TABLE notification_preferences')
         connection.exec_driver_sql('DROP INDEX ix_users_account_id')
         connection.exec_driver_sql('ALTER TABLE users DROP COLUMN account_id')
         connection.exec_driver_sql('UPDATE auth_schema_version SET version=3')

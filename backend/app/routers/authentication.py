@@ -211,5 +211,6 @@ def delete_user(user_id: int, request: Request):
         integrations.revoke_user_tokens(db, user_id)
         db.execute(delete(auth.Session).where(auth.Session.user_id == user_id))
         db.execute(delete(auth.PersonalPreferences).where(auth.PersonalPreferences.account_id == user.account_id))
+        db.execute(delete(auth.NotificationPreferences).where(auth.NotificationPreferences.account_id == user.account_id))
         db.delete(user)
         db.commit()

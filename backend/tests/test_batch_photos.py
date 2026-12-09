@@ -200,8 +200,8 @@ def test_real_legacy_migration_preserves_ambiguous_images_without_inventing_owne
     command.upgrade(config, 'head'); command.upgrade(config, 'head')
     with sqlite3.connect(path) as db:
         rows = db.execute('SELECT * FROM stock_entries').fetchall()
-        assert [row[:-1] for row in rows] == before
-        assert all(len(row[-1]) == 36 for row in rows)
+        assert [row[:len(before[0])] for row in rows] == before
+        assert all(len(row[0]) == 36 for row in db.execute('SELECT batch_uuid FROM stock_entries'))
         assert db.execute('SELECT count(*) FROM batch_photos').fetchone()[0] == 0
         assert db.execute('SELECT count(*) FROM legacy_product_images').fetchone()[0] == 4
         assert db.execute('SELECT image_url FROM products WHERE id=4').fetchone()[0] == urls[3]

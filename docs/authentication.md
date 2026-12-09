@@ -57,7 +57,10 @@ The original unversioned schema is identity v1. Issue #2 migrates it atomically
 to explicit identity schema v2, adding hashed integration tokens and preserving
 existing users/sessions. Issue #20 adds identity schema v3 with a non-destructive
 legacy/persistent session marker; users, password hashes, permissions, token rows
-and inventory are preserved. Issue #6 adds schema v4 with immutable account UUIDs
+and inventory are preserved. Issue #7 adds schema v5 with account-owned notification
+preferences; passwords, existing sessions and integration tokens are preserved.
+See [smart inventory](smart-inventory.md) for scope and recovery details.
+Issue #6 adds schema v4 with immutable account UUIDs
 and own-account preferences; existing credentials and session policy remain intact.
 See [family activity migration](family-activity.md) and
 [persistent-login migration](persistent-login.md). Future schema versions must migrate independently of

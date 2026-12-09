@@ -107,6 +107,7 @@ class StockEntryCreate(BaseModel):
     location_id: int | None = None
     amount: float = Field(gt=0, allow_inf_nan=False)
     best_before_date: date | None = None
+    expiry_kind: Literal['best_before','use_by','expiration','unknown'] = 'best_before'
     purchased_date: date | None = None
     # Per-unit price -- see StockEntry.price's docstring in models.py for
     # why per-unit rather than a total for the whole entry.
@@ -117,6 +118,7 @@ class StockEntryUpdate(BaseModel):
     location_id: int | None = None
     amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     best_before_date: date | None = None
+    expiry_kind: Literal['best_before','use_by','expiration','unknown'] | None = None
     purchased_date: date | None = None
     opened_at: date | None = None
     price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -137,6 +139,7 @@ class StockEntryRead(BaseModel):
     location_id: int | None
     amount: float
     best_before_date: date | None
+    expiry_kind: str
     purchased_date: date | None
     opened_at: date | None
     price: float | None
@@ -229,6 +232,7 @@ class AppSettingsRead(BaseModel):
 
     expiring_soon_days: int
     currency: str
+    notifications_enabled: bool
 
 
 class AppSettingsUpdate(BaseModel):
@@ -237,6 +241,7 @@ class AppSettingsUpdate(BaseModel):
     reset the other one."""
 
     expiring_soon_days: int | None = Field(default=None, gt=0)
+    notifications_enabled: bool | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
 
     @field_validator("currency", mode="before")

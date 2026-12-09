@@ -4,18 +4,30 @@ import re
 INVENTORY_READ = "inventory:read"
 STATISTICS_READ = "statistics:read"
 EXPIRY_READ = "expiry:read"
-SCOPES = {INVENTORY_READ, STATISTICS_READ, EXPIRY_READ}
+NOTIFICATIONS_READ = 'notifications:read'
+NOTIFICATIONS_ACK = 'notifications:ack'
+SCOPES = {INVENTORY_READ, STATISTICS_READ, EXPIRY_READ, NOTIFICATIONS_READ, NOTIFICATIONS_ACK}
 
 ID = r"[1-9][0-9]*"
 # Scope rights are independent. None includes media, CSV, settings, barcode
-# lookups, writes, identities, docs or backup. n8n may select all three.
+# lookups, inventory writes, identities, docs or backup. Acknowledgement has its
+# own independent scope and never grants inventory mutation rights.
 TOKEN_ROUTES = [
+    (r'/api/(?:notification-events|notification-summary)', NOTIFICATIONS_READ),
     (r"/api/(?:products|stock|categories|locations)", INVENTORY_READ),
     (rf"/api/products/{ID}", INVENTORY_READ),
     (r"/api/stats", STATISTICS_READ),
     (r"/api/expiry", EXPIRY_READ),
 ]
 SESSION_ROUTES = [
+    (r'/api/ocr/expiry-label', {'POST'}, 'member'),
+    (rf'/api/stock/{ID}/ocr', {'POST'}, 'member'),
+    (rf'/api/stock/{ID}/photos/[a-f0-9]{{32}}/ocr', {'POST'}, 'member'),
+    (rf'/api/stock/{ID}/expiry-confirmation', {'PATCH'}, 'member'),
+    (r'/api/barcode/interpret', {'POST'}, 'member'),
+    (r'/api/auth/notification-preferences', {'GET','PATCH'}, 'member'),
+    (r'/api/(?:notification-events|notification-summary)', {'GET'}, 'member'),
+    (r'/api/notification-events/[a-f0-9]{32}/ack', {'POST'}, 'member'),
     (rf'/api/stock/{ID}/photos', {'GET', 'POST'}, 'member'),
     (rf'/api/stock/{ID}/photos/from-legacy', {'POST'}, 'member'),
     (rf'/api/stock/{ID}/photos/[a-f0-9]{{32}}', {'DELETE'}, 'member'),
@@ -58,6 +70,8 @@ def policy(path, method):
 
 
 def token_scope(path, method):
+    if method == 'POST' and re.fullmatch(r'/api/notification-events/[a-f0-9]{32}/ack', path):
+        return NOTIFICATIONS_ACK
     if method != "GET":
         return None
     for pattern, scope in TOKEN_ROUTES:

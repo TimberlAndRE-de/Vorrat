@@ -21,11 +21,11 @@ class BodyLimits:
             return await self.app(scope, receive, send)
         path = scope["path"]
         limit = MAX_JSON_BYTES
-        if path == '/api/auth/preferences':
+        if path in {'/api/auth/preferences','/api/auth/notification-preferences'}:
             limit = 1024
         elif path.startswith("/api/auth/"):
             limit = 8192
-        elif re.fullmatch(r"/api/(?:products/[1-9][0-9]*/image|stock/[1-9][0-9]*/photos)", path):
+        elif path == '/api/ocr/expiry-label' or re.fullmatch(r"/api/(?:products/[1-9][0-9]*/image|stock/[1-9][0-9]*/(?:photos|ocr))", path):
             limit = MAX_IMAGE_BYTES + 65536  # multipart envelope, independent of file cap
         elif path == "/api/stock/import.csv":
             limit = 10 * 1024 * 1024

@@ -16,6 +16,7 @@ import '../util/secure_context.dart';
 import 'categories_screen.dart';
 import 'account_screen.dart';
 import 'personal_preferences_screen.dart';
+import 'notifications_screen.dart';
 import 'locations_screen.dart';
 import 'pending_scans_screen.dart';
 import 'products_screen.dart';
@@ -322,6 +323,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ),
+              ListTile(leading:const Icon(Icons.notifications_none),title:Text(l10n.smartNotifications),
+                onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const NotificationsScreen()))),
               SwitchListTile(value: settings.retainScanPhotos, onChanged: settings.setRetainScanPhotos,
                 title: Text(l10n.retainScanPhoto), subtitle: Text(l10n.retainScanPhotoHint)),
               _section(context, l10n.settingsConnectionSection, [

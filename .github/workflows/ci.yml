@@ -178,6 +178,12 @@ jobs:
         working-directory: backend
         run: uv run python scripts/proxy_smoke_test.py vorrat
 
+      - name: Verify local OCR engine, resource limits and image footprint
+        run: |
+          docker run --rm --network none --entrypoint python vorrat -m scripts.ocr_resource_test
+          docker image inspect --format 'Final image bytes={{.Size}}' vorrat
+          docker stats --no-stream --format 'Idle API memory={{.MemUsage}}' vorrat
+
       - name: Retain the fully verified release artifact
         if: needs.backend.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

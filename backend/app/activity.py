@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
 
 from app.db import get_db
-from app.models import HouseholdActivity, Location
+from app.models import HouseholdActivity, Location, NotificationRevision, StockEntry
 
 KINDS = {
     'photo_added', 'photo_removed',
@@ -53,11 +53,21 @@ def record(db, kind, *, product=None, batch_id=None, shopping_item_id=None, name
         operation_id=db.info.setdefault('operation_id', str(uuid.uuid4())))
     db.add(item)
     db.flush()  # Failure aborts the same transaction, never a successful orphan mutation.
+    key = None
+    if kind in {'stock_added', 'stock_restored'} and product:
+        key = 'restock:' + product.product_uuid
+    elif kind == 'stock_expiry_changed' and batch_id:
+        batch = db.get(StockEntry, batch_id)
+        if batch: key = 'expiry:' + batch.batch_uuid
+    if key:
+        revision = db.get(NotificationRevision, key)
+        if revision is None: db.add(NotificationRevision(key=key, revision=item.id))
+        else: revision.revision = item.id
     return item
 
 
 def stock_values(db, entry):
-    values = {key: getattr(entry, key) for key in ('amount', 'location_id', 'best_before_date', 'purchased_date', 'opened_at', 'price')}
+    values = {key: getattr(entry, key) for key in ('amount', 'location_id', 'best_before_date', 'expiry_kind', 'purchased_date', 'opened_at', 'price')}
     values = {key: value.isoformat() if isinstance(value, date) else value for key, value in values.items()}
     cache = db.info.setdefault('location_names', {})
     if entry.location_id not in cache:

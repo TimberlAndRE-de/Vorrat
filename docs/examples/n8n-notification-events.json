@@ -1,0 +1,26 @@
+{
+  "name": "Vorrat - daily notification events (configure before activation)",
+  "active": false,
+  "settings": {"timezone": "Europe/Berlin", "executionOrder": "v1"},
+  "nodes": [
+    {"id":"schedule","name":"Daily 06 local","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 6 * * *"}]}}},
+    {"id":"feed","name":"Read pending events","type":"n8n-nodes-base.httpRequest","typeVersion":4.4,"position":[240,0],"retryOnFail":true,"maxTries":3,"waitBetweenTries":5000,
+      "credentials":{"httpHeaderAuth":{"name":"Vorrat notification token - configure"}},
+      "parameters":{"url":"https://vorrat.example.invalid/api/notification-events?limit=100","authentication":"genericCredentialType","genericAuthType":"httpHeaderAuth","options":{"timeout":15000,"redirect":{"redirect":{"followRedirects":false}}}}},
+    {"id":"split","name":"One item per stable event","type":"n8n-nodes-base.code","typeVersion":2,"position":[480,0],
+      "parameters":{"jsCode":"return $input.all().flatMap(page => (page.json.items ?? []).map(event => ({json: event})));"}},
+    {"id":"deliver","name":"Deliver to configured idempotent receiver","type":"n8n-nodes-base.httpRequest","typeVersion":4.4,"position":[720,0],"retryOnFail":true,"maxTries":3,"waitBetweenTries":5000,
+      "parameters":{"method":"POST","url":"https://notifications.example.invalid/vorrat","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Idempotency-Key","value":"={{ $json.event_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify($json) }}","options":{"timeout":15000,"redirect":{"redirect":{"followRedirects":false}}}}},
+    {"id":"ack","name":"Acknowledge only after successful delivery","type":"n8n-nodes-base.httpRequest","typeVersion":4.4,"position":[960,0],"retryOnFail":true,"maxTries":3,"waitBetweenTries":5000,
+      "credentials":{"httpHeaderAuth":{"name":"Vorrat notification token - configure"}},
+      "parameters":{"method":"POST","url":"={{ 'https://vorrat.example.invalid/api/notification-events/' + $('One item per stable event').item.json.event_id + '/ack' }}","authentication":"genericCredentialType","genericAuthType":"httpHeaderAuth","options":{"timeout":15000,"redirect":{"redirect":{"followRedirects":false}}}}}
+  ],
+  "connections": {
+    "Daily 06 local":{"main":[[{"node":"Read pending events","type":"main","index":0}]]},
+    "Read pending events":{"main":[[{"node":"One item per stable event","type":"main","index":0}]]},
+    "One item per stable event":{"main":[[{"node":"Deliver to configured idempotent receiver","type":"main","index":0}]]},
+    "Deliver to configured idempotent receiver":{"main":[[{"node":"Acknowledge only after successful delivery","type":"main","index":0}]]}
+  },
+  "pinData": {},
+  "tags": []
+}
