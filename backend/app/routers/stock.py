@@ -43,11 +43,10 @@ router = APIRouter(prefix="/api/stock", tags=["stock"])
 def _effective_expiry(
     best_before_date: date | None, opened_at: date | None, open_shelf_life_days: int | None
 ) -> date | None:
-    opened_expiry = (
-        opened_at + timedelta(days=open_shelf_life_days)
-        if opened_at is not None and open_shelf_life_days is not None
-        else None
-    )
+    opened_expiry = None
+    if opened_at is not None and open_shelf_life_days is not None:
+        try:opened_expiry=opened_at+timedelta(days=open_shelf_life_days)
+        except OverflowError:opened_expiry=date.max if open_shelf_life_days>=0 else date.min
     candidates = [d for d in (best_before_date, opened_expiry) if d is not None]
     return min(candidates) if candidates else None
 
@@ -130,6 +129,8 @@ def _query_stock(
                 product_category=entry.product.category_name,
                 product_low_stock_threshold=entry.product.low_stock_threshold,
                 product_quantity_unit=entry.product.quantity_unit,
+                product_open_shelf_life_days=entry.product.default_open_shelf_life_days,
+                product_does_not_spoil=entry.product.does_not_spoil,
                 location_name=entry.location.name if entry.location else None,
                 effective_expiry_date=expiry,
                 status=_status(
@@ -182,6 +183,9 @@ def export_stock_csv(db: Session = Depends(get_db)):
             "location",
             "amount",
             "best_before_date",
+            "expiry_kind",
+            "default_open_shelf_life_days",
+            "does_not_spoil",
             "purchased_date",
             "opened_at",
             "price",
@@ -197,6 +201,9 @@ def export_stock_csv(db: Session = Depends(get_db)):
                 escape_csv_formula_injection(item.location_name or ""),
                 item.amount,
                 item.best_before_date or "",
+                item.expiry_kind,
+                item.product_open_shelf_life_days if item.product_open_shelf_life_days is not None else "",
+                "true" if item.product_does_not_spoil else "false",
                 item.purchased_date or "",
                 item.opened_at or "",
                 item.price if item.price is not None else "",
@@ -229,12 +236,15 @@ def _resolve_product(
     barcode: str | None,
     cache: dict[str, Product],
     quantity_unit: str | None = None,
+    shelf_life: int | None = None,
+    does_not_spoil: bool = False,
 ) -> Product:
     # quantity_unit is only ever applied to a brand-new Product -- an
     # existing match (by barcode or name) keeps whatever unit it already
     # has, since that unit is shared by every other stock entry for the
     # same product and a stock CSV re-import shouldn't silently redefine it.
     new_product_kwargs = {"quantity_unit": quantity_unit} if quantity_unit else {}
+    new_product_kwargs.update(default_open_shelf_life_days=shelf_life,does_not_spoil=does_not_spoil)
 
     # Barcode wins when present (it's the more precise match); a cache keyed
     # by barcode/name is required in addition to the DB lookup so that two
@@ -343,9 +353,12 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                     amount = float(amount_raw)
                 except ValueError:
                     raise ValueError(f"invalid amount: {amount_raw!r}") from None
-                if not math.isfinite(amount) or amount <= 0:
-                    raise ValueError(f"amount must be greater than 0: {amount_raw!r}")
+                if not math.isfinite(amount) or not 0 < amount <= 1e12:
+                    raise ValueError(f"amount must be finite and in (0, 1e12]: {amount_raw!r}")
 
+                expiry_kind=(row.get('expiry_kind') or '').strip() or 'best_before'
+                if expiry_kind not in {'best_before','use_by','expiration','unknown'}:
+                    raise ValueError('unknown expiry_kind')
                 best_before_date = _parse_optional_date(row, "best_before_date")
                 purchased_date = _parse_optional_date(row, "purchased_date")
                 opened_at = _parse_optional_date(row, "opened_at")
@@ -357,12 +370,24 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                         price = float(price_raw)
                     except ValueError:
                         raise ValueError(f"invalid price: {price_raw!r}") from None
-                    if not math.isfinite(price) or price < 0:
-                        raise ValueError(f"price must not be negative: {price_raw!r}")
+                    if not math.isfinite(price) or not 0 <= price <= 1e12:
+                        raise ValueError(f"price must be finite and in [0, 1e12]: {price_raw!r}")
 
                 quantity_unit = unescape_csv_formula_injection((row.get("quantity_unit") or "").strip()) or None
 
-                product = _resolve_product(db, name, barcode, product_cache, quantity_unit)
+                shelf_text=(row.get('default_open_shelf_life_days') or '').strip()
+                shelf_life=None
+                if shelf_text:
+                    try:shelf_life=int(shelf_text)
+                    except ValueError:raise ValueError('invalid default_open_shelf_life_days') from None
+                    if not 0<=shelf_life<=36500:raise ValueError('invalid default_open_shelf_life_days')
+                spoil_text=(row.get('does_not_spoil') or '').strip().lower()
+                if spoil_text not in {'','true','false'}:raise ValueError('invalid does_not_spoil')
+                product = _resolve_product(db, name, barcode, product_cache, quantity_unit,shelf_life,spoil_text=='true')
+                if 'default_open_shelf_life_days' in row and product.default_open_shelf_life_days!=shelf_life:
+                    raise ValueError('opened shelf life differs from existing product')
+                if spoil_text and product.does_not_spoil!=(spoil_text=='true'):
+                    raise ValueError('does_not_spoil differs from existing product')
 
                 if quantity_unit is not None and product.quantity_unit!=quantity_unit:
                     raise ValueError('quantity_unit differs from existing product; use a separate product')
@@ -376,6 +401,7 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                     location_id=location_id,
                     amount=amount,
                     best_before_date=best_before_date,
+                    expiry_kind=expiry_kind,
                     purchased_date=purchased_date,
                     opened_at=opened_at,
                     price=price,

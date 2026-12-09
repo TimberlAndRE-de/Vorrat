@@ -1,3 +1,4 @@
+import '../util/numeric_input.dart';
 import '../widgets/private_image.dart';
 import 'dart:typed_data';
 import 'batch_photos_screen.dart';
@@ -10,7 +11,6 @@ import '../l10n/app_localizations.dart';
 import '../models/models.dart';
 import '../state/settings_provider.dart';
 import '../state/stock_provider.dart';
-import '../util/format.dart';
 import '../widgets/named_entity_field.dart';
 import '../widgets/prompt_validated.dart';
 import '../widgets/quantity_unit_field.dart';
@@ -42,7 +42,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
+  bool _showNumberErrors=false;
   DateSelection? _assisted;
+  String _dateKind='best_before';
 
   String? get _imageUrl => widget.existingProduct?.imageUrl ?? widget.prefill?.imageUrl;
 
@@ -65,7 +67,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       text: widget.existingProduct?.name ?? widget.prefill?.name ?? '',
     );
     _amountController = TextEditingController(
-      text: widget.prefill?.amount != null ? formatAmount(widget.prefill!.amount!) : '1',
+      text: widget.prefill?.amount != null ? editableNumber(widget.prefill!.amount!) : '1',
     );
     _quantityUnit = widget.existingProduct?.quantityUnit ?? widget.prefill?.quantityUnit ?? 'pcs';
     _selectedLocationId = widget.existingProduct?.defaultLocationId;
@@ -119,8 +121,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _bestBeforeDate ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+      firstDate: DateTime(1,1,1),
+      lastDate: DateTime(9999,12,31),
     );
     if (picked != null) setState(() { _assisted=null; _bestBeforeDate = picked; });
   }
@@ -187,7 +189,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 
   Future<void> _save() async {
-    final amount = double.tryParse(_amountController.text) ?? 1;
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_amountController.text,numberL10n)!=null)return;
+
+    final amount = parseDecimalInput(_amountController.text)!;
     setState(() => _saving = true);
     final api = context.read<ApiClient>();
     try {
@@ -230,7 +237,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         'location_uuid': _selectedLocationUuid,
         'amount': amount,
         'best_before_date': _doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
-        if(_assisted!=null) 'expiry_kind':_assisted!.kind,
+        'expiry_kind':_assisted?.kind ?? _dateKind,
       };
       final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
       if (widget.scanFrame == null) await api.addStock(values);
@@ -330,7 +337,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     Expanded(
                       child: TextField(
                         controller: _amountController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
                         decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_amountController.text,l10n):null,
                           labelText: l10n.amountFieldLabel,
                         ),
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -359,16 +369,16 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(
                       _bestBeforeDate == null
-                          ? l10n.noBestBeforeDate
-                          : l10n.bestBeforeLabel(_bestBeforeDate!.toIso8601String().split('T').first),
+                          ? l10n.noPrintedDate
+                          : '${dateKindLabel(l10n,_assisted?.kind ?? _dateKind)}: ${_bestBeforeDate!.toIso8601String().split('T').first}',
                     ),
                     trailing: const Icon(Icons.calendar_today),
                     onTap: _pickBestBeforeDate,
                   ),
                 if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
                 if(!_doesNotSpoil) DateAssistance(key:ValueKey(widget.existingProduct?.productUuid??widget.barcode??'manual'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,
-                  onSelected:(selection)=>setState((){_assisted=selection;_bestBeforeDate=selection.date;})),
-                if(_assisted!=null) Text(dateKindLabel(l10n,_assisted!.kind)),
+                  onSelected:(selection)=>setState((){_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
+                if(!_doesNotSpoil) DateKindField(value:_dateKind,onChanged:(value)=>setState((){_assisted=null;_dateKind=value;})),
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _saving ? null : _save,

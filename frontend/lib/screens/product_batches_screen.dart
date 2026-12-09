@@ -1,5 +1,6 @@
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/date_assistance.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart';
@@ -318,7 +319,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
                     // best-before date gets its real countdown instead of
                     // falling back to a plain "OK" here.
                     soonest.effectiveExpiryDate != null
-                        ? relativeLabel(context, soonest.effectiveExpiryDate!, RelativeDateKind.expiry)
+                        ? '${dateKindLabel(l10n,soonest.effectiveExpiryDate!=soonest.bestBeforeDate?"opened_shelf_life":soonest.expiryKind)}: ${relativeLabel(context, soonest.effectiveExpiryDate!, RelativeDateKind.expiry)}'
                         : l10n.statusOk,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
                   ),
@@ -412,7 +413,8 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
       ]),
       subtitle: Text([
         if (item.locationName != null) item.locationName!,
-        if (item.bestBeforeDate != null) l10n.bbdLabel(item.bestBeforeDate!.toIso8601String().split('T').first),
+        if (item.bestBeforeDate != null) '${dateKindLabel(l10n,item.expiryKind)}: ${item.bestBeforeDate!.toIso8601String().split('T').first}',
+        if(item.effectiveExpiryDate!=null && item.effectiveExpiryDate!=item.bestBeforeDate) '${l10n.smartOpenedShelfLife}: ${item.effectiveExpiryDate!.toIso8601String().split('T').first}',
       ].join(' · ')),
       amount: item.amount,
       productName: widget.productName,

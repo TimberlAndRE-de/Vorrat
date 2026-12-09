@@ -355,6 +355,7 @@ void main() {
         'location_uuid': null,
         'amount': 1.0,
         'best_before_date': null,
+        'expiry_kind':'best_before',
         'price': null,
       },
     ]);

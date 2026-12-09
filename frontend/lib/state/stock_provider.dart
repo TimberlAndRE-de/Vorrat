@@ -43,7 +43,7 @@ class ProductGroup {
   });
 
   bool get isLowStock =>
-      lowStockThreshold != null && totalAmount <= lowStockThreshold!;
+      lowStockThreshold != null && totalAmount <= lowStockThreshold!+lowStockThreshold!.abs()*1e-15;
 }
 
 const _statusSeverity = {'expired': 0, 'expiring_soon': 1, 'ok': 2};

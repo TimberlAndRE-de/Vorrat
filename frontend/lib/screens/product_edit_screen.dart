@@ -1,3 +1,4 @@
+import '../util/numeric_input.dart';
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
 import '../widgets/conflict_review.dart';
@@ -39,6 +40,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   String? _selectedLocationUuid;
   String? _imageUrl;
   bool _saving = false;
+  bool _showNumberErrors=false;
   late Product _expectedProduct;
   bool _refreshingFromOff = false;
   late String? _barcode;
@@ -70,16 +72,16 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       text: p.defaultOpenShelfLifeDays == null ? '' : '${p.defaultOpenShelfLifeDays}',
     );
     _lowStockThresholdController = TextEditingController(
-      text: p.lowStockThreshold == null ? '' : '${p.lowStockThreshold}',
+      text: p.lowStockThreshold == null ? '' : editableNumber(p.lowStockThreshold!),
     );
     _targetStockLevelController = TextEditingController(
-      text: p.targetStockLevel == null ? '' : '${p.targetStockLevel}',
+      text: p.targetStockLevel == null ? '' : editableNumber(p.targetStockLevel!),
     );
     _expiringSoonDaysController = TextEditingController(
       text: p.expiringSoonDays == null ? '' : '${p.expiringSoonDays}',
     );
     _defaultConsumeAmountController = TextEditingController(
-      text: p.defaultConsumeAmount == null ? '' : '${p.defaultConsumeAmount}',
+      text: p.defaultConsumeAmount == null ? '' : editableNumber(p.defaultConsumeAmount!),
     );
     _doesNotSpoil = p.doesNotSpoil;
     _selectedLocationId = p.defaultLocationId;
@@ -111,13 +113,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         'default_location_id': _selectedLocationId,
         'default_location_uuid': _selectedLocationUuid,
         'default_best_before_days':
-            _doesNotSpoil ? null : int.tryParse(_bestBeforeDaysController.text),
-        'default_open_shelf_life_days': int.tryParse(_openShelfLifeDaysController.text),
-        'low_stock_threshold': double.tryParse(_lowStockThresholdController.text),
-        'target_stock_level': double.tryParse(_targetStockLevelController.text),
-        'default_consume_amount': double.tryParse(_defaultConsumeAmountController.text),
+            _doesNotSpoil ? null : parseWholeInput(_bestBeforeDaysController.text),
+        'default_open_shelf_life_days': parseWholeInput(_openShelfLifeDaysController.text),
+        'low_stock_threshold': parseDecimalInput(_lowStockThresholdController.text),
+        'target_stock_level': parseDecimalInput(_targetStockLevelController.text),
+        'default_consume_amount': parseDecimalInput(_defaultConsumeAmountController.text),
         'does_not_spoil': _doesNotSpoil,
-        'expiring_soon_days': int.tryParse(_expiringSoonDaysController.text),
+        'expiring_soon_days': parseWholeInput(_expiringSoonDaysController.text),
       };
 
   /// Creates a second product carrying every default of this one -- unit,
@@ -126,6 +128,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// nine fields ten times. Name, barcode and photo are deliberately not
   /// copied: those are what actually differ between the copies.
   Future<void> _duplicate() async {
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_lowStockThresholdController.text,numberL10n,optional:true)!=null || decimalInputError(_targetStockLevelController.text,numberL10n,optional:true)!=null || decimalInputError(_defaultConsumeAmountController.text,numberL10n,optional:true)!=null || (!_doesNotSpoil && wholeInputError(_bestBeforeDaysController.text,numberL10n,optional:true,allowZero:true)!=null) || wholeInputError(_openShelfLifeDaysController.text,numberL10n,optional:true,allowZero:true)!=null || wholeInputError(_expiringSoonDaysController.text,numberL10n,optional:true)!=null)return;
+
     final l10n = AppLocalizations.of(context)!;
     final name = await promptValidated<String>(
       context,
@@ -159,6 +166,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   }
 
   Future<void> _save() async {
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_lowStockThresholdController.text,numberL10n,optional:true)!=null || decimalInputError(_targetStockLevelController.text,numberL10n,optional:true)!=null || decimalInputError(_defaultConsumeAmountController.text,numberL10n,optional:true)!=null || (!_doesNotSpoil && wholeInputError(_bestBeforeDaysController.text,numberL10n,optional:true,allowZero:true)!=null) || wholeInputError(_openShelfLifeDaysController.text,numberL10n,optional:true,allowZero:true)!=null || wholeInputError(_expiringSoonDaysController.text,numberL10n,optional:true)!=null)return;
+
     setState(() => _saving = true);
     // Force-resolve whatever's currently typed first -- tapping Save right
     // after typing a brand-new category would otherwise race the field's
@@ -471,7 +483,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _expiringSoonDaysController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? wholeInputError(_expiringSoonDaysController.text,l10n,optional:true):null,
               labelText: l10n.expiringSoonDaysOverrideLabel,
               hintText: l10n.expiringSoonDaysOverrideHint,
             ),
@@ -480,8 +495,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _bestBeforeDaysController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             enabled: !_doesNotSpoil,
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? wholeInputError(_bestBeforeDaysController.text,l10n,optional:true,allowZero:true):null,
               labelText: l10n.defaultBestBeforeDaysLabel,
               hintText: l10n.defaultBestBeforeDaysHint,
             ),
@@ -490,7 +508,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _openShelfLifeDaysController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? wholeInputError(_openShelfLifeDaysController.text,l10n,optional:true,allowZero:true):null,
               labelText: l10n.openShelfLifeLabel,
               hintText: l10n.openShelfLifeHint,
             ),
@@ -499,7 +520,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _lowStockThresholdController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_lowStockThresholdController.text,l10n,optional:true):null,
               labelText: l10n.lowStockThresholdLabel,
               hintText: l10n.lowStockThresholdHint,
             ),
@@ -508,7 +532,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _targetStockLevelController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_targetStockLevelController.text,l10n,optional:true):null,
               labelText: l10n.targetStockLevelLabel,
               hintText: l10n.targetStockLevelHint,
             ),
@@ -517,7 +544,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _defaultConsumeAmountController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_defaultConsumeAmountController.text,l10n,optional:true):null,
               labelText: l10n.defaultConsumeAmountLabel,
               hintText: l10n.defaultConsumeAmountHint,
             ),

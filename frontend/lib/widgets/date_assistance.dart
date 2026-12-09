@@ -53,7 +53,7 @@ class _DateCandidateDialogState extends State<_DateCandidateDialog> {
     final text = controller.text.trim();
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return null;
     final parsed = DateTime.tryParse(text);
-    return parsed != null && parsed.toIso8601String().split('T').first == text
+    return parsed != null && parsed.year>=1 && parsed.year<=9999 && parsed.toIso8601String().split('T').first == text
         ? parsed
         : null;
   }
@@ -277,5 +277,19 @@ class _DateAssistanceState extends State<DateAssistance> {
         if (_failed) Text(l10n.smartOcrFailure),
       ],
     );
+  }
+}
+
+
+class DateKindField extends StatelessWidget {
+  final String value;
+  final ValueChanged<String> onChanged;
+  const DateKindField({super.key,required this.value,required this.onChanged});
+  @override Widget build(BuildContext context){
+    final l10n=AppLocalizations.of(context)!;
+    return DropdownButtonFormField<String>(key:ValueKey(value),initialValue:value,isExpanded:true,
+      decoration:InputDecoration(labelText:l10n.dateKindField),
+      items:[for(final kind in ['best_before','use_by','expiration','unknown'])DropdownMenuItem(value:kind,child:Text(dateKindLabel(l10n,kind)))],
+      onChanged:(value){if(value!=null)onChanged(value);});
   }
 }

@@ -141,3 +141,11 @@ attempt schema downgrade or copy only live SQLite files. No in-app restore exist
 No additional production Compose service, port, mount, secret or scheduler is
 required. Existing port 8099, `/data`, reverse-proxy security and `restart: "no"`
 remain. No deployment configuration was changed.
+
+
+Low-stock boundary (audit remediation TECH-004): a configured product is low at
+`total quantity <= low_stock_threshold`, consistently across statistics, shopping,
+notifications and scoped n8n reads. A missing threshold disables the condition.
+Existing episode identifiers/acknowledgements are retained; a product observed
+exactly at its threshold can legitimately produce its first event after this
+correction. No global reset or replay of historical acknowledgements occurs.

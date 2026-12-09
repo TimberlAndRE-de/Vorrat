@@ -71,6 +71,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, 'homemade jam');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     // Not pumpAndSettle -- the save button's spinner animates continuously
     // while `_saving` is true, which never settles. A couple of pumps is
@@ -94,6 +97,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, 'homemade jam');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pump();
     await tester.pump();
@@ -116,6 +122,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).first, 'homemade jam');
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pump();
     await tester.pump();

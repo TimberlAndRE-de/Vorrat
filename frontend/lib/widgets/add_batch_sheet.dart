@@ -1,3 +1,4 @@
+import '../util/numeric_input.dart';
 import 'private_image.dart';
 import 'conflict_review.dart';
 import 'dart:typed_data';
@@ -10,7 +11,6 @@ import '../api/client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/models.dart';
 import '../state/stock_provider.dart';
-import '../util/format.dart';
 
 /// Inline "add a batch" form for a product that's already known, shown as a
 /// modal bottom sheet over the scan screen (#98) so unloading a grocery haul
@@ -71,19 +71,22 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
+  bool _showNumberErrors=false;
   StockItem? _expectedEntry;
   late Product _expectedProduct;
   DateSelection? _assisted;
+  late String _dateKind;
 
   @override
   void initState() {
     super.initState();
     final entry = _expectedEntry=widget.entry;
     _expectedProduct=widget.product;
+    _dateKind=widget.entry?.expiryKind ?? 'best_before';
     _amountController = TextEditingController(
-      text: formatAmount(entry?.amount ?? widget.initialAmount ?? 1),
+      text: editableNumber(entry?.amount ?? widget.initialAmount ?? 1),
     );
-    _priceController = TextEditingController(text: entry?.price == null ? '' : '${entry!.price}');
+    _priceController = TextEditingController(text: entry?.price == null ? '' : editableNumber(entry!.price!));
     _selectedLocationId = entry != null ? entry.locationId : widget.product.defaultLocationId;
     _selectedLocationUuid = entry != null ? entry.locationUuid : widget.product.defaultLocationUuid;
     if (entry != null) {
@@ -128,8 +131,8 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
     final picked = await showDatePicker(
       context: context,
       initialDate: _bestBeforeDate ?? DateTime.now(),
-      firstDate: DateTime.now().subtract(const Duration(days: 365)),
-      lastDate: DateTime.now().add(const Duration(days: 365 * 5)),
+      firstDate: DateTime(1,1,1),
+      lastDate: DateTime(9999,12,31),
     );
     if (picked != null) setState(() { _assisted=null; _bestBeforeDate = picked; });
   }
@@ -140,16 +143,22 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   }
 
   void _stepAmount(double delta) {
-    final current = double.tryParse(_amountController.text) ?? 0;
+    final current = parseDecimalInput(_amountController.text);
+    if(current==null)return;
     final next = current + delta;
     if (next <= 0) return;
-    _amountController.text = formatAmount(next);
+    _amountController.text = editableNumber(next);
   }
 
   Future<void> _save() async {
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_amountController.text,numberL10n)!=null || decimalInputError(_priceController.text,numberL10n,optional:true,allowZero:true)!=null)return;
+
     final l10n = AppLocalizations.of(context)!;
-    final amount = double.tryParse(_amountController.text) ?? 1;
-    final price = double.tryParse(_priceController.text);
+    final amount = parseDecimalInput(_amountController.text)!;
+    final price = parseDecimalInput(_priceController.text);
     setState(() => _saving = true);
     final api = context.read<ApiClient>();
     final entry = _expectedEntry;
@@ -159,7 +168,8 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
         'location_uuid': _selectedLocationUuid,
         'amount': amount,
         'best_before_date':
-            widget.product.doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
+            _bestBeforeDate?.toIso8601String().split('T').first,
+        'expiry_kind':_assisted?.kind ?? _dateKind,
         'price': price,
       };
       if (entry == null) {
@@ -206,9 +216,11 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+      child: ConstrainedBox(
+        constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height-MediaQuery.viewInsetsOf(context).bottom-MediaQuery.paddingOf(context).vertical),
+        child:SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -243,13 +255,13 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
                   onPressed: () => _stepAmount(-1),
                   icon: const Icon(Icons.remove),
                 ),
-                SizedBox(
-                  width: 72,
+                Expanded(
                   child: TextField(
                     controller: _amountController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
                     autofocus: true,
                     textAlign: TextAlign.center,
-                    decoration: const InputDecoration(isDense: true),
+                    decoration: InputDecoration(isDense: true,errorMaxLines:3,errorText:_showNumberErrors ? decimalInputError(_amountController.text,l10n):null),
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   ),
                 ),
@@ -263,10 +275,13 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
             const SizedBox(height: 16),
             TextField(
               controller: _priceController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
               // The code in the label is what makes it unambiguous what's
               // being asked for (#324) -- the field itself stays a plain
               // number, since that's what the API stores.
               decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_priceController.text,l10n,optional:true,allowZero:true):null,
                 labelText: l10n.priceFieldLabelWithCurrency(context.read<StockProvider>().currency),
                 isDense: true,
               ),
@@ -295,11 +310,10 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
             if (widget.product.doesNotSpoil)
               Text(l10n.doesNotSpoilStockHint, style: Theme.of(context).textTheme.bodySmall)
             else ...[
-              Text(l10n.bestBeforeSectionLabel, style: Theme.of(context).textTheme.labelMedium),
+              Text(dateKindLabel(l10n,_assisted?.kind ?? _dateKind), style: Theme.of(context).textTheme.labelMedium),
               if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
-              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_assisted=selection;_bestBeforeDate=selection.date;})),
-              if(_assisted!=null || widget.entry?.expiryKind=='use_by' || widget.entry?.expiryKind=='expiration')
-                Text(dateKindLabel(l10n,_assisted?.kind ?? widget.entry!.expiryKind)),
+              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
+              DateKindField(value:_dateKind,onChanged:(value)=>setState((){_assisted=null;_dateKind=value;})),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 8,
@@ -347,6 +361,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
               ],
             ),
           ],
+        ),
         ),
       ),
     );
