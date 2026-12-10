@@ -87,7 +87,7 @@ def test_index_upgrade_is_transactional_and_preserves_data_on_failure(tmp_path):
     from alembic.config import Config
     from sqlalchemy.engine import Engine
     path=tmp_path/'atomic-index.db';cfg=Config(str(Path(__file__).resolve().parents[1]/'alembic.ini'));cfg.attributes['db_url']='sqlite:///'+str(path)
-    command.upgrade(cfg,'e020260001')
+    command.upgrade(cfg,'e020260001_refs')
     with sqlite3.connect(path) as db:db.execute("INSERT INTO products(name,quantity_unit,product_uuid,revision,is_deleted) VALUES('Kept','kg','synthetic',1,0)")
     def failure(conn,cursor,stmt,params,context,many):
         if 'CREATE INDEX ix_notification_states_active' in stmt:raise RuntimeError('controlled DDL failure')
@@ -97,7 +97,7 @@ def test_index_upgrade_is_transactional_and_preserves_data_on_failure(tmp_path):
     finally:event.remove(Engine,'before_cursor_execute',failure)
     with sqlite3.connect(path) as db:
         assert db.execute('SELECT name FROM products').fetchall()==[('Kept',)]
-        assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='e020260001'
+        assert db.execute('SELECT version_num FROM alembic_version').fetchone()[0]=='e020260001_refs'
         assert db.execute("SELECT name FROM sqlite_master WHERE name IN ('ix_stock_entries_product_id','ix_notification_states_active','ix_activity_product_lifetime_time')").fetchall()==[]
     command.upgrade(cfg,'head')
     with sqlite3.connect(path) as db:assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'

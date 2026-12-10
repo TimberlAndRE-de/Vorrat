@@ -106,3 +106,35 @@ def test_off_refresh_has_no_writer_reservation_and_rechecks_snapshot(client,tmp_
                 assert client.patch('/api/products/'+str(p['id']),json={'name':'Current'},headers=pin('product',p)).status_code==200
             finally:release.set()
             assert task.result(5).status_code==409
+
+
+@pytest.mark.parametrize('operation',['create','patch'])
+@pytest.mark.parametrize('kind',['location','category'])
+def test_destination_replaced_during_image_staging_is_revalidated(client,tmp_path,monkeypatch,operation,kind):
+    started=threading.Event();release=threading.Event()
+    def delayed(url):started.set();assert release.wait(5);return PNG_BYTES,'.png'
+    monkeypatch.setattr(products,'_stage_remote_image',delayed)
+    with isolated(client,tmp_path):
+        path='/api/locations' if kind=='location' else '/api/categories'
+        field='default_location_id' if kind=='location' else 'category_id'
+        old=client.post(path,json={'name':'Original destination'}).json()
+        p=client.post('/api/products',json={'name':'Existing'}).json()
+        objects={f"{kind}:{old['id']}":old[kind+'_uuid']}
+        if operation=='patch':objects.update(json.loads(pin('product',p)['X-Vorrat-Objects']))
+        payload={'image_url':'https://images.openfoodfacts.org/synthetic.png',field:old['id']}
+        if operation=='create':payload['name']='Stale create'
+        with ThreadPoolExecutor(1) as pool:
+            task=pool.submit(client.request,'POST' if operation=='create' else 'PATCH',
+                '/api/products' if operation=='create' else f"/api/products/{p['id']}",
+                json=payload,headers={'X-Vorrat-Objects':json.dumps(objects)})
+            try:
+                assert started.wait(3)
+                r=client.delete(f"{path}/{old['id']}",headers={'X-Vorrat-Objects':json.dumps({f"{kind}:{old['id']}":old[kind+'_uuid']})})
+                assert r.status_code==204,r.text
+                new=client.post(path,json={'name':'Replacement destination'}).json()
+                assert new['id']==old['id'] and new[kind+'_uuid']!=old[kind+'_uuid']
+            finally:release.set()
+            result=task.result(5)
+        assert result.status_code==409 and result.json()['detail']=='object_lifetime_changed',result.text
+        assert client.get('/api/products').json()==[p]
+        assert not list((tmp_path/'uploads').glob('product-*'))

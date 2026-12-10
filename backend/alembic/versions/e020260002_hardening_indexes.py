@@ -1,7 +1,7 @@
 """Targeted indexes for stock references, active episodes and lifetime paging."""
 from alembic import op
 revision='e020260002'
-down_revision='e020260001'
+down_revision='e020260001_refs'
 branch_labels=None
 depends_on=None
 
