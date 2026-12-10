@@ -33,7 +33,7 @@ def main():
             '-e','VORRAT_SYNTHETIC_BROWSER_TEST=1','-e','BROWSER_TEST_PASSWORD',
             '-e','PYTHONPATH=/app','-e','PATH=/tmp/browser-bin:/app/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
             '-v',data+':/data','-v',certs+':/certs:ro','-v',str(output)+':/evidence',
-            '--entrypoint','sh',image,'-c','alembic upgrade head && python -m scripts.browser_fixture && python -m uvicorn app.main:app --host 0.0.0.0 --port 8099 --ssl-keyfile /certs/key.pem --ssl-certfile /certs/cert.pem --no-proxy-headers',stdout=subprocess.DEVNULL)
+            '--entrypoint','sh',image,'-c','alembic upgrade head && python -m scripts.browser_fixture && python -m scripts.browser_fixture_server',stdout=subprocess.DEVNULL)
         run('run','--rm','--network',network,'--ipc=host','-e','BROWSER_TEST_PASSWORD',
             '-v',str(root/'scripts'/'browser')+':/tests:ro','-v',str(output)+':/evidence',
             BROWSER_IMAGE,'sh','-c','pip install --disable-pip-version-check --root-user-action=ignore playwright==1.57.0 pyee==13.0.0 greenlet==3.2.4 >/dev/null && python /tests/regression.py')

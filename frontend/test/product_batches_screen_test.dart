@@ -234,6 +234,35 @@ void main() {
     semanticsHandle.dispose();
   });
 
+  testWidgets('explicit batch cancel protects dirty input and writes nothing', (tester) async {
+    final settings = SettingsProvider();
+    final api = FakeApiClient(settings);
+    await tester.pumpWidget(_app(api, settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(AddBatchSheet);
+    final amount = find.descendant(of: sheet, matching: find.byType(TextField)).first;
+    await tester.enterText(amount, '9');
+    final cancel = find.descendant(of: sheet, matching: find.widgetWithText(TextButton, 'Cancel'));
+    await tester.ensureVisible(cancel);
+    await tester.pumpAndSettle();
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(find.text('Discard unsaved changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(amount).controller!.text, '9');
+    expect(api.addStockCalled, isFalse);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(api.addStockCalled, isFalse);
+    expect(api.updatedStock, isNull);
+  });
+
   // #319: correcting a batch used to mean delete-and-re-add, and delete
   // writes a "spoiled" consumption-log row -- so a typo fix showed up as
   // food waste. The batch tile's Edit action reuses the add sheet, prefilled,

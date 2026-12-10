@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../util/upload_image.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -190,6 +191,7 @@ class ApiClient extends ChangeNotifier {
   Future<void> _preferenceWrites = Future.value();
   bool _disposed = false;
   bool _identityBusy = false;
+  Completer<void>? _identityTransition;
   late String _server;
 
   ApiClient(this.settings, {http.Client? client, SessionStore? sessionStore}) {
@@ -230,10 +232,14 @@ class ApiClient extends ChangeNotifier {
       throw StateError('An identity transition is already running');
     }
     _identityBusy = true;
+    final transition=Completer<void>();
+    _identityTransition=transition;
     try {
       return await action();
     } finally {
       _identityBusy = false;
+      transition.complete();
+      if(identical(_identityTransition,transition))_identityTransition=null;
     }
   }
 
@@ -1197,7 +1203,13 @@ class ApiClient extends ChangeNotifier {
 
   Future<Map<String,dynamic>> ocrDraft(List<int> bytes,String filename,String draft) async {
     final owner=currentUser?['account_id'];
-    if(owner==null || _identityBusy) throw StaleSessionResponse();
+    final identity=identityVersion;
+    final transition=_identityTransition;
+    // Native camera/gallery resume can finish while session verification is
+    // still in flight. Wait for that check, never bypass it or adopt a new user.
+    if(transition!=null){await transition.future.timeout(_timeout);}
+    if(owner==null || owner!=currentUser?['account_id'] || identity!=identityVersion ||
+        !sessionChecked || _identityBusy){throw StaleSessionResponse();}
     final request=http.MultipartRequest('POST',_uri('/api/ocr/expiry-label'))
       ..headers.addAll({'X-Vorrat-Account':'$owner','X-Vorrat-Draft':draft})
       ..files.add(http.MultipartFile.fromBytes('file',bytes,filename:filename,

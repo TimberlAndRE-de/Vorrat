@@ -348,7 +348,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
               children: [
                 Expanded(
                   child: TextButton(
-                    onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                    onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
                     child: Text(l10n.cancelButton),
                   ),
                 ),

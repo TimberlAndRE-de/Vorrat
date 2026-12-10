@@ -44,6 +44,51 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  for (final changedIdentity in [false, true]) {
+    test('OCR waits for resume verification and rejects changed identity=$changedIdentity', () async {
+      final settings = await configured();
+      final pending = Completer<http.Response>();
+      final requested = Completer<void>();
+      var sessions = 0;
+      var uploads = 0;
+      Map<String, dynamic> session(String account) => {
+        'user': {'id': 1, 'account_id': account, 'username': 'admin', 'is_admin': true},
+        'csrf_token': 'csrf',
+      };
+      final api = ApiClient(settings, client: MockClient((request) async {
+        if (request.url.path == '/api/auth/session') {
+          sessions++;
+          if (sessions == 1) return http.Response(jsonEncode(session('original')), 200);
+          requested.complete();
+          return pending.future;
+        }
+        expect(request.url.path, '/api/ocr/expiry-label');
+        expect(request.headers['X-Vorrat-Account'], 'original');
+        uploads++;
+        return http.Response('{"candidates":[]}', 200);
+      }));
+      await api.loadSession();
+      final epoch = api.identityVersion;
+      final verifying = api.loadSession();
+      await requested.future;
+      final ocr = api.ocrDraft([137,80,78,71,13,10,26,10], 'capture.png', 'draft');
+      final result = changedIdentity
+          ? expectLater(ocr, throwsA(isA<StaleSessionResponse>()))
+          : expectLater(ocr, completion(containsPair('candidates', isEmpty)));
+      await Future<void>.delayed(Duration.zero);
+      expect(uploads, 0);
+      expect(api.sessionChecked, isFalse);
+      pending.complete(http.Response(jsonEncode(session(changedIdentity ? 'replacement' : 'original')), 200));
+      await verifying;
+      await result;
+      expect(uploads, changedIdentity ? 0 : 1);
+      expect(api.identityVersion, changedIdentity ? greaterThan(epoch) : epoch);
+      api.dispose();
+    });
+  }
+
+
+
   test(
     'native secure adapter retains origin-bound credential with device-only Keychain options',
     () async {
