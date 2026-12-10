@@ -1,6 +1,6 @@
 import '../navigation.dart';
 import '../widgets/product_thumbnail.dart';
-import '../widgets/add_batch_sheet.dart';
+import 'batch_editor_screen.dart';
 import 'batch_photos_screen.dart';
 import 'dart:async';
 
@@ -611,7 +611,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
   Widget _buildGroupTile(BuildContext context, ProductGroup group) {
     final l10n = AppLocalizations.of(context)!;
     return ListTile(
-      leading: ProductThumbnail(group.imageUrl),
+      leading: ProductThumbnail(group.imageUrl,status:group.status),
       title: Text(group.productName),
       subtitle: Text([
         if (group.locationNames.isNotEmpty) group.locationNames.join(', '),
@@ -669,7 +669,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     }
     return StockItemActions(
       key: ValueKey(item.id),
-      leading: ProductThumbnail(item.productImageUrl),
+      leading: ProductThumbnail(item.productImageUrl,status:item.status),
       title: InkWell(onTap:()=>pushAppScreen(context, ProductBatchesScreen(productId:item.productId,productName:item.productName)),child:Text(item.productName)),
       subtitle: _itemSubtitle(context, item),
       amount: item.amount,
@@ -683,7 +683,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
         try{final product=await api.getProduct(item.productId);
           if(!context.mounted)return;
           if(product.productUuid!=item.productUuid)throw StateError('Product lifetime changed');
-          await AddBatchSheet.show(context,product,entry:item);
+          await pushAppScreen(context,BatchEditorScreen(product:product,entry:item));
         }catch(error){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(apiFailureReason(error,AppLocalizations.of(context)!))));}
       },
       onPhotos:()=>pushAppScreen(context, BatchPhotosScreen(stockId:item.id,productId:item.productId,batchUuid:item.batchUuid,productUuid:item.productUuid)),

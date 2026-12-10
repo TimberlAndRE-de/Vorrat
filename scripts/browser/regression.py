@@ -3,6 +3,8 @@
 Only deterministic error injection is browser network interruption and a
 fixture-only Tesseract timeout shim. No application test bypass is compiled in.
 """
+from email.parser import BytesParser
+from email.policy import default
 import hashlib
 import json
 import os
@@ -32,10 +34,11 @@ def main():
         def record(request):
             if '/api/ocr/expiry-label' in request.url or re.search(r'/api/stock/\d+/photos$',request.url):
                 content=request.post_data_buffer or b''
-                match=re.search(br'content-type: (image/[^\r]+)\r\n\r\n(.*?)\r\n--',content,re.I|re.S)
-                uploads.append({'path':request.url.split(BASE)[-1],'multipart':request.headers.get('content-type','').startswith('multipart/form-data; boundary='),'part_mime':match[1].decode() if match else None,'image_sha256':hashlib.sha256(match[2]).hexdigest() if match else None,'csrf_present':bool(request.headers.get('x-csrf-token'))})
+                envelope=BytesParser(policy=default).parsebytes(b'Content-Type: '+request.headers.get('content-type','').encode()+b'\r\nMIME-Version: 1.0\r\n\r\n'+content)
+                part=next((part for part in envelope.walk() if part.get_param('name',header='content-disposition')=='file'),None)
+                uploads.append({'path':request.url.split(BASE)[-1],'multipart':request.headers.get('content-type','').startswith('multipart/form-data; boundary='),'part_mime':part.get_content_type() if part else None,'image_sha256':hashlib.sha256(part.get_payload(decode=True)).hexdigest() if part else None,'csrf_present':bool(request.headers.get('x-csrf-token'))})
         page.on('request',record)
-        def text(value):return page.get_by_text(value,exact=True).or_(page.get_by_label(value,exact=True)).first
+        def text(value):return page.get_by_text(value,exact=True).or_(page.get_by_label(value,exact=False)).first
         def button(value):return page.get_by_role('button',name=value,exact=True)
         def activate():
             page.wait_for_function("document.querySelector('flt-semantics') || document.querySelector('flt-semantics-placeholder')")
@@ -96,13 +99,13 @@ def main():
             page.evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'))")
             page.evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'))")
             page.wait_for_timeout(1000)
-            expect(name).to_have_value('Synthetic browser product')
+            name.click();expect(name).to_have_value('Synthetic browser product')
             check('same-account lifecycle revalidation preserves draft input')
             # The frontend rejects unsupported signatures locally and retains input.
             with page.expect_file_chooser() as picker:button('Choose photo from gallery').click()
             picker.value.set_files(str(ROOT/'unsupported.heic'))
             text('Unsupported or invalid image. Use JPEG, PNG or WebP; convert HEIC/HEIF first.').wait_for()
-            expect(name).to_have_value('Synthetic browser product');screenshot('ocr-error-desktop')
+            name.click();expect(name).to_have_value('Synthetic browser product');screenshot('ocr-error-desktop')
             check('unsupported HEIC signature has visible localized fallback')
             # A real backend 415: alter only the part MIME on a supported JPEG.
             def mismatch(route):
@@ -118,12 +121,12 @@ def main():
             response=upload('label.png');assert response.status==408,response.text()
             (ROOT/'ocr-mode').write_text('normal')
             text('Recognition unavailable or failed. Retry or use the manual date picker.').wait_for()
-            expect(name).to_have_value('Synthetic browser product');check('real bounded OCR worker timeout keeps form and retry')
+            name.click();expect(name).to_have_value('Synthetic browser product');check('real bounded OCR worker timeout keeps form and retry')
             page.route('**/api/ocr/expiry-label',lambda route:route.abort('internetdisconnected'),times=1)
             with page.expect_file_chooser() as picker:button('Choose photo from gallery').click()
             picker.value.set_files(str(ROOT/'label.png'))
             text('Recognition unavailable or failed. Retry or use the manual date picker.').wait_for()
-            expect(name).to_have_value('Synthetic browser product');check('browser network interruption keeps manual form')
+            name.click();expect(name).to_have_value('Synthetic browser product');check('browser network interruption keeps manual form')
             with page.expect_file_chooser() as picker:button('Choose photo from gallery').click()
             picker.value.set_files([])
             page.wait_for_timeout(400)
@@ -134,18 +137,26 @@ def main():
             check('file selection cancellation and subsequent retry')
             page.evaluate('history.back()')
             text('Discard unsaved changes?').wait_for();button('Keep editing').click()
-            expect(name).to_have_value('Synthetic browser product');check('browser Back protects unsaved input')
+            name.click();expect(name).to_have_value('Synthetic browser product');check('browser Back protects unsaved input')
             checkbox=page.get_by_role('checkbox',name='Attach this photo to the saved batch',exact=True)
-            checkbox.check()
-            with page.expect_response('**/api/stock') as created:button('Save').click()
+            checkbox.focus();checkbox.press('Space');expect(checkbox).to_be_checked()
+            with page.expect_response(lambda r:r.url==BASE+'/api/stock' and r.request.method=='POST') as created:button('Save').click()
             assert created.value.status==201,created.value.text()
             batch=created.value.json()
             page.wait_for_url(re.compile(r'.*/#/batches/\d+/[a-f0-9-]+/photos'))
             check('optional OCR image opens explicit batch-exclusive attachment review')
-            with page.expect_response('**/api/stock/*/photos') as attached:button('Attach to this batch').click()
+            with page.expect_response(lambda r:bool(re.search(r'/api/stock/\d+/photos$',r.url)) and r.request.method=='POST') as attached:button('Attach to this batch').click()
             assert attached.value.status==201
             assert uploads[-1]['part_mime']=='image/png'
             check('ordinary batch upload uses real multipart bytes and explicit ownership')
+            with page.expect_file_chooser() as picker:button('Choose photo from gallery').click()
+            picker.value.set_files({'name':'ordinary-renamed.png','mimeType':'image/png','buffer':(ROOT/'label.jpg').read_bytes()})
+            with page.expect_response(lambda r:bool(re.search(r'/api/stock/\d+/photos$',r.url)) and r.request.method=='POST') as ordinary:button('Attach to this batch').click()
+            assert ordinary.value.status==201 and uploads[-1]['part_mime']=='image/jpeg'
+            assert context.request.get(BASE+f"/api/stock/{batch['id']}/photos").json().__len__()==2
+            assert context.request.get(BASE+'/api/stock/1/photos').json()==[]
+            assert context.request.get(BASE+f"/api/products/{batch['product_id']}").json()['image_url'] is None
+            check('ordinary gallery photo path remains batch-exclusive and separate from master imagery')
             screenshot('batch-photos-desktop')
             page.go_back();page.wait_for_timeout(400)
             # A subsequent root visit has no dirty form: successful save clears it.

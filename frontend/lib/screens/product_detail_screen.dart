@@ -254,7 +254,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
 
       _dirty=false;
       if (mounted && (widget.scanFrame != null || _ocrPhoto!=null)) {
-        await pushAppScreen(context, BatchPhotosScreen(stockId: batch!['id'] as int, productId: productId, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, initialPurpose:_ocrPhoto==null?'scan':'expiry',scanFrame: _ocrPhoto==null?widget.initialPurpose:'expiry',scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));
+        await pushAppScreen(context, BatchPhotosScreen(stockId: batch!['id'] as int, productId: productId, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, initialPurpose:_ocrPhoto==null?'scan':'expiry',scanFrame: _ocrPhoto==null?widget.scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));
       }
       if (!mounted) return;
       await context.read<StockProvider>().refresh();

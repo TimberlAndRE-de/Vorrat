@@ -24,7 +24,10 @@ def main():
     ImageDraw.Draw(label).text((25,65),'MHD 03.10.2027',fill='black',font=ImageFont.load_default(size=70))
     for name,format in [('label.png','PNG'),('label.jpg','JPEG')]:
         label.save(evidence/name,format=format)
-    label.save(root/'uploads'/'synthetic.jpg')
+    master=Image.new('RGB',(320,400),'#e2eeea')
+    drawing=ImageDraw.Draw(master);drawing.rounded_rectangle((40,20,280,380),radius=15,fill='#08776c')
+    drawing.rectangle((40,160,280,250),fill='white');drawing.text((75,180),'OATS',fill='#164c42',font=ImageFont.load_default(size=40))
+    master.save(root/'uploads'/'synthetic.jpg')
     Image.new('RGB',(800,240),'white').save(evidence/'blank.png')
     (evidence/'unsupported.heic').write_bytes(b'unsupported synthetic HEIC placeholder')
     with SessionLocal() as db:
@@ -32,7 +35,8 @@ def main():
         product=Product(name='Synthetic oats',barcode='4006381333931',image_url='/uploads/synthetic.jpg')
         db.add(product);db.flush()
         db.add_all([StockEntry(product_id=product.id,amount=2,location_id=shelf.id),StockEntry(product_id=product.id,amount=3)])
-        db.add(Product(name='Missing image',image_url='/uploads/missing.jpg'))
+        missing=Product(name='Missing image',image_url='/uploads/missing.jpg');db.add(missing);db.flush()
+        db.add(StockEntry(product_id=missing.id,amount=1))
         db.commit()
     root.joinpath('synthetic-browser-fixture').write_text('Synthetic disposable database only')
     # Test-only executable shim: valid cases exec the real local Tesseract;

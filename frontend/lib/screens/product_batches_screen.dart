@@ -394,7 +394,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
     final l10n = AppLocalizations.of(context)!;
     return StockItemActions(
       key: ValueKey(item.id),
-      leading: ProductThumbnail(_product?.imageUrl ?? item.productImageUrl),
+      leading: ProductThumbnail(_product?.imageUrl ?? item.productImageUrl,status:item.status),
       title: Row(children: [Expanded(child: Text(formatAmount(item.amount))),
         IconButton(tooltip: l10n.batchPhotos, icon: const Icon(Icons.photo_library_outlined),
           onPressed: () => pushAppScreen(context, BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid, productUuid: item.productUuid))),

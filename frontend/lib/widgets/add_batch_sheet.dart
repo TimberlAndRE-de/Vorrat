@@ -1,9 +1,9 @@
+import 'product_thumbnail.dart';
 import 'unsaved_changes.dart';
 import '../navigation.dart';
 import '../util/upload_image.dart';
 import 'expiry_date_field.dart';
 import '../util/numeric_input.dart';
-import 'private_image.dart';
 import 'conflict_review.dart';
 import 'dart:typed_data';
 import '../screens/batch_photos_screen.dart';
@@ -189,7 +189,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
 
         _dirty=false;
       if (mounted && (widget.scanFrame != null || _ocrPhoto!=null)) {
-          await pushAppScreen(context, BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, initialPurpose:_ocrPhoto==null?'scan':'expiry',scanFrame: _ocrPhoto==null?widget.initialPurpose:'expiry',scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));
+          await pushAppScreen(context, BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, initialPurpose:_ocrPhoto==null?'scan':'expiry',scanFrame: _ocrPhoto==null?widget.scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));
         }
       } else {
         if(_assisted!=null && entry.batchUuid!=null) {
@@ -243,19 +243,8 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
           children: [
             Row(
               children: [
-                if (widget.product.imageUrl != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: PrivateImage(
-                      context.read<ApiClient>().resolveImageUrl(widget.product.imageUrl!),
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox(width: 48, height: 48),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
+                ProductThumbnail(widget.product.imageUrl),
+                const SizedBox(width:12),
                 Expanded(
                   child: Text(widget.product.name, style: Theme.of(context).textTheme.titleLarge),
                 ),
