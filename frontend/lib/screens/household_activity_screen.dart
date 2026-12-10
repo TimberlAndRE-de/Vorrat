@@ -1,3 +1,4 @@
+import '../navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -162,11 +163,7 @@ class _HouseholdActivityScreenState extends State<HouseholdActivityScreen> {
           IconButton(
             tooltip: l10n.consumptionReport,
             icon: const Icon(Icons.analytics_outlined),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const ConsumptionHistoryScreen(),
-              ),
-            ),
+            onPressed: () => pushAppScreen(context, const ConsumptionHistoryScreen()),
           ),
         ],
       ),

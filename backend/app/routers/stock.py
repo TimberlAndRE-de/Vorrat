@@ -122,6 +122,7 @@ def _query_stock(
             StockOverviewItem(
                 **StockEntryRead.model_validate(entry).model_dump(),
                 product_name=entry.product.name,
+                product_image_url=entry.product.image_url,
                 product_barcode=entry.product.barcode,
                 product_category=entry.product.category_name,
                 product_low_stock_threshold=entry.product.low_stock_threshold,

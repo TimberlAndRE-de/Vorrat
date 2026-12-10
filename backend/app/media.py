@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.body_limits import MAX_IMAGE_BYTES
 from app.config import settings
@@ -74,6 +74,17 @@ def image(filename: str, request: Request):
     except OSError:
         raise HTTPException(404, "Image not found")
     mime = validate_image(content, EXTENSIONS[filename.rsplit(".", 1)[1]])
+    if request.query_params.get('thumbnail') == '1':
+        # Derived, bounded master thumbnail; never persists or uses batch media.
+        with _decoders, Image.open(io.BytesIO(content)) as original:
+            original.draft('RGB', (192,192))
+            original.thumbnail((192,192))
+            image = ImageOps.exif_transpose(original).convert('RGB')
+            output = io.BytesIO()
+            image.save(output, 'JPEG', quality=80)
+            content = output.getvalue()
+            mime = 'image/jpeg'
+
     return Response(content if request.method == "GET" else b"", media_type=mime, headers={
         "Content-Length": str(len(content)), "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",

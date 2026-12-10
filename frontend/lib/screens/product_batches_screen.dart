@@ -1,4 +1,5 @@
-import '../widgets/private_image.dart';
+import '../navigation.dart';
+import '../widgets/product_thumbnail.dart';
 import 'package:flutter/material.dart';
 import '../widgets/date_assistance.dart';
 import 'package:provider/provider.dart';
@@ -177,9 +178,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
   Future<void> _editProduct() async {
     final product = _product;
     if (product == null) return;
-    final updated = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute(builder: (_) => ProductEditScreen(product: product)));
+    final updated = await pushAppScreen<bool>(context, ProductEditScreen(product: product));
     if (updated == true) await _loadProduct();
   }
 
@@ -255,19 +254,8 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (product.imageUrl != null) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: PrivateImage(
-                context.read<ApiClient>().resolveImageUrl(product.imageUrl!),
-                width: 64,
-                height: 64,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox(width: 64, height: 64),
-              ),
-            ),
-            const SizedBox(width: 12),
-          ],
+          ProductThumbnail(product.imageUrl,size:64),
+          const SizedBox(width:12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -406,10 +394,10 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
     final l10n = AppLocalizations.of(context)!;
     return StockItemActions(
       key: ValueKey(item.id),
-      leading: statusDot(context, item.status),
+      leading: ProductThumbnail(_product?.imageUrl ?? item.productImageUrl,status:item.status),
       title: Row(children: [Expanded(child: Text(formatAmount(item.amount))),
         IconButton(tooltip: l10n.batchPhotos, icon: const Icon(Icons.photo_library_outlined),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid, productUuid: item.productUuid)))),
+          onPressed: () => pushAppScreen(context, BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid, productUuid: item.productUuid))),
       ]),
       subtitle: Text([
         if (item.locationName != null) item.locationName!,

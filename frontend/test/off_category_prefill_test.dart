@@ -58,7 +58,7 @@ void main() {
 
     // Prefilled as real text -- not merely a hint -- so the clear button is
     // already showing without the user typing anything.
-    expect(find.byIcon(Icons.clear), findsOneWidget);
+    expect(find.byTooltip('Clear category'), findsOneWidget);
 
     await tester.pumpAndSettle();
     await tester.pumpAndSettle();
@@ -92,7 +92,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.clear));
+    await tester.tap(find.byTooltip('Clear category'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
     await tester.pumpAndSettle();

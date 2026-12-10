@@ -26,11 +26,13 @@ class PrivateImage extends StatefulWidget {
 class _PrivateImageState extends State<PrivateImage> {
   Future<Uint8List>? _bytes;
   ApiClient? _api;
+  int? _identity;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final api = context.read<ApiClient>();
-    if (_api != api) {
+    final api = context.watch<ApiClient>();
+    if (_api != api || _identity!=api.identityVersion) {
+      _identity=api.identityVersion;
       _api = api;
       _bytes = api.loadImage(widget.url);
     }
@@ -58,6 +60,7 @@ class _PrivateImageState extends State<PrivateImage> {
         width: widget.width,
         height: widget.height,
         fit: widget.fit,
+        cacheWidth:widget.width?.isFinite==true?(widget.width!*MediaQuery.devicePixelRatioOf(context)).ceil():null,
         errorBuilder: widget.errorBuilder,
       );
     },

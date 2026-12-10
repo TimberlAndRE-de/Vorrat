@@ -1,0 +1,147 @@
+{
+  "passed": [
+    "actual Flutter login and Secure HttpOnly session over HTTPS",
+    "grouped inventory renders authenticated master thumbnail",
+    "product navigation creates browser history",
+    "Back Forward refresh preserve authenticated product link",
+    "new OFF-fixture product with master image and repeated barcode adds two real batches",
+    "compact manual expiry displays interpreted date without submitting",
+    "real Choose photo from gallery label.png bytes MIME and explicit manual confirmation",
+    "real Choose photo from gallery renamed.png bytes MIME and explicit manual confirmation",
+    "real Read expiry label (OCR) camera-capture bytes MIME and explicit manual confirmation",
+    "same-account lifecycle revalidation preserves draft input",
+    "unsupported HEIC signature has visible localized fallback",
+    "real backend MIME rejection HTTP 415 remains recoverable",
+    "real no-date OCR result allows manual confirmation",
+    "real bounded OCR worker timeout keeps form and retry",
+    "browser network interruption keeps manual form",
+    "file selection cancellation and subsequent retry",
+    "browser Back protects unsaved input",
+    "optional OCR image opens explicit batch-exclusive attachment review",
+    "ordinary batch upload uses real multipart bytes and explicit ownership",
+    "ordinary gallery photo path remains batch-exclusive and separate from master imagery",
+    "stale direct edit retains input and never automatically replays the mutation",
+    "ungrouped direct editor saves quantity date and captured destination after explicit review",
+    "direct editor cancellation discards draft without writing stock",
+    "ungrouped direct photo action participates in history",
+    "batch photo deep link restores ownership after refresh",
+    "private routes remain gated after session loss",
+    "no uncaught browser page errors"
+  ],
+  "count": 27,
+  "uploads": [
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/png",
+      "image_sha256": "c90c747be3dc1b58a7d1c7ef04d1b0ac921f6a48dcaac2c2fb26d1e2ac2e3132",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/jpeg",
+      "image_sha256": "bb1e0c50e65121d14a7ffc41c00d3a2ebc8500ab53c5e0b007801a30133c4bde",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/jpeg",
+      "image_sha256": "bb1e0c50e65121d14a7ffc41c00d3a2ebc8500ab53c5e0b007801a30133c4bde",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/jpeg",
+      "image_sha256": "bb1e0c50e65121d14a7ffc41c00d3a2ebc8500ab53c5e0b007801a30133c4bde",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/png",
+      "image_sha256": "b01f8cca6f24f44bd67f95b77720f370a5dc6550471983a504976e6439fcd6c0",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/png",
+      "image_sha256": "c90c747be3dc1b58a7d1c7ef04d1b0ac921f6a48dcaac2c2fb26d1e2ac2e3132",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/png",
+      "image_sha256": "c90c747be3dc1b58a7d1c7ef04d1b0ac921f6a48dcaac2c2fb26d1e2ac2e3132",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/ocr/expiry-label",
+      "multipart": true,
+      "part_mime": "image/png",
+      "image_sha256": "c90c747be3dc1b58a7d1c7ef04d1b0ac921f6a48dcaac2c2fb26d1e2ac2e3132",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/stock/6/photos",
+      "multipart": false,
+      "part_mime": null,
+      "image_sha256": null,
+      "csrf_present": false
+    },
+    {
+      "path": "/api/stock/6/photos",
+      "multipart": true,
+      "part_mime": "image/png",
+      "image_sha256": "c90c747be3dc1b58a7d1c7ef04d1b0ac921f6a48dcaac2c2fb26d1e2ac2e3132",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/stock/6/photos",
+      "multipart": false,
+      "part_mime": null,
+      "image_sha256": null,
+      "csrf_present": false
+    },
+    {
+      "path": "/api/stock/6/photos",
+      "multipart": true,
+      "part_mime": "image/jpeg",
+      "image_sha256": "bb1e0c50e65121d14a7ffc41c00d3a2ebc8500ab53c5e0b007801a30133c4bde",
+      "csrf_present": true
+    },
+    {
+      "path": "/api/stock/6/photos",
+      "multipart": false,
+      "part_mime": null,
+      "image_sha256": null,
+      "csrf_present": false
+    },
+    {
+      "path": "/api/stock/4/photos",
+      "multipart": false,
+      "part_mime": null,
+      "image_sha256": null,
+      "csrf_present": false
+    },
+    {
+      "path": "/api/stock/4/photos",
+      "multipart": false,
+      "part_mime": null,
+      "image_sha256": null,
+      "csrf_present": false
+    },
+    {
+      "path": "/api/stock/4/photos",
+      "multipart": false,
+      "part_mime": null,
+      "image_sha256": null,
+      "csrf_present": false
+    }
+  ],
+  "physical_device_testing": false
+}

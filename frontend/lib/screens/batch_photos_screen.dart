@@ -1,3 +1,6 @@
+import '../widgets/unsaved_changes.dart';
+import '../navigation.dart';
+import '../util/upload_image.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +15,7 @@ import '../widgets/date_assistance.dart';
 class BatchPhotosScreen extends StatefulWidget {
   final int stockId, productId;
   final Uint8List? scanFrame;
+  final String initialPurpose;
   final String? batchUuid;
   final String? productUuid;
   final Future<XFile?> Function(ImageSource?)? picker;
@@ -20,6 +24,7 @@ class BatchPhotosScreen extends StatefulWidget {
     required this.stockId,
     required this.productId,
     this.scanFrame,
+    this.initialPurpose='scan',
     this.batchUuid,
     this.productUuid,
     this.picker,
@@ -30,7 +35,7 @@ class BatchPhotosScreen extends StatefulWidget {
 
 class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
   List<Map<String, dynamic>> _photos = [], _legacy = [];
-  bool _loading = true, _busy = false, _failed = false;
+  bool _loading = true, _busy = false, _failed = false, _unsupported=false;
   double _progress = 0;
   late final int _identity;
   Uint8List? _pending;
@@ -43,7 +48,8 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
     super.initState();
     _identity = context.read<ApiClient>().identityVersion;
     _pending = widget.scanFrame;
-    if (_pending != null) _purpose = 'scan';
+    if (_pending != null) _purpose = widget.initialPurpose;
+    _caption.addListener((){if(mounted)setState((){});});
     _load();
   }
 
@@ -93,6 +99,7 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
       if (file == null || !_current) return;
       if (await file.length() > 10 * 1024 * 1024) throw StateError('size');
       final bytes = await file.readAsBytes();
+      uploadImageType(bytes);
       if (_current) {
         setState(() {
           _pending = bytes;
@@ -100,8 +107,8 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
           _failed = false;
         });
       }
-    } catch (_) {
-      if (_current) setState(() => _failed = true);
+    } catch (error) {
+      if (_current) setState(() {_failed=true;_unsupported=error is UnsupportedImageFormat;});
     }
   }
 
@@ -206,12 +213,13 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
+    return UnsavedChanges(isDirty:()=>_pending!=null || _caption.text.isNotEmpty,child:Scaffold(
       appBar: AppBar(title: Text('${l10n.batchPhotos} · ${widget.stockId}')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text(l10n.batchPhotosHint),
+          if(_unsupported)Text(l10n.ocrUnsupported),
           if (_loading) const LinearProgressIndicator(),
           if (_failed) ...[
             Text(l10n.photoFailure),
@@ -292,10 +300,7 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
                   InkWell(
                     key: ValueKey('view-photo-${photo['id']}'),
                     onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => Scaffold(
+                      pushAppScreen(context, Scaffold(
                             appBar: AppBar(title: Text(l10n.batchPhotos)),
                             body: Center(
                               child: InteractiveViewer(
@@ -307,9 +312,7 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      );
+                          ));
                     },
                     child: Semantics(
                       label: l10n.photoZoom,
@@ -369,6 +372,6 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
             ),
         ],
       ),
-    );
+    ));
   }
 }

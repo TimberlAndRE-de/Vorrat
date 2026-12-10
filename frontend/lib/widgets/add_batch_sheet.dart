@@ -1,5 +1,9 @@
+import 'product_thumbnail.dart';
+import 'unsaved_changes.dart';
+import '../navigation.dart';
+import '../util/upload_image.dart';
+import 'expiry_date_field.dart';
 import '../util/numeric_input.dart';
-import 'private_image.dart';
 import 'conflict_review.dart';
 import 'dart:typed_data';
 import '../screens/batch_photos_screen.dart';
@@ -69,12 +73,15 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   int? _selectedLocationId;
   String? _selectedLocationUuid;
   DateTime? _bestBeforeDate;
+  final _dateFieldKey=GlobalKey<ExpiryDateFieldState>();
   bool _loadingLocations = true;
   bool _saving = false;
+  bool _dirty=false;
   bool _showNumberErrors=false;
   StockItem? _expectedEntry;
   late Product _expectedProduct;
   DateSelection? _assisted;
+  PendingBatchPhoto? _ocrPhoto;
   late String _dateKind;
 
   @override
@@ -97,6 +104,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
         _bestBeforeDate = DateTime.now().add(Duration(days: defaultDays));
       }
     }
+    for(final controller in [_amountController,_priceController]){controller.addListener((){if(mounted)setState(()=>_dirty=true);});}
     _loadLocations();
   }
 
@@ -134,12 +142,13 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
       firstDate: DateTime(1,1,1),
       lastDate: DateTime(9999,12,31),
     );
-    if (picked != null) setState(() { _assisted=null; _bestBeforeDate = picked; });
+    if (picked != null) _dateFieldKey.currentState?.setDate(picked);
+    if (picked != null) setState(() { _dirty=true;_assisted=null; _bestBeforeDate = picked; });
   }
 
   void _setBestBeforeOffset(int days) {
     _assisted=null;
-    setState(() => _bestBeforeDate = DateTime.now().add(Duration(days: days)));
+    setState(() { _dirty=true;_bestBeforeDate = DateTime.now().add(Duration(days: days));_dateFieldKey.currentState?.setDate(_bestBeforeDate);});
   }
 
   void _stepAmount(double delta) {
@@ -151,6 +160,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   }
 
   Future<void> _save() async {
+    if(!(_dateFieldKey.currentState?.validate() ?? true))return;
     if(_saving)return;
     final numberL10n=AppLocalizations.of(context)!;
     setState(()=>_showNumberErrors=true);
@@ -174,10 +184,12 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
       };
       if (entry == null) {
         final values = {'product_id': widget.product.id,'product_uuid':_expectedProduct.productUuid,'product_revision':_expectedProduct.revision, ...payload, if(_assisted!=null) 'expiry_kind':_assisted!.kind};
-        final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
-        if (widget.scanFrame == null) await api.addStock(values);
-        if (mounted && widget.scanFrame != null) {
-          await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, scanFrame: widget.scanFrame)));
+        final batch = widget.scanFrame == null && _ocrPhoto==null ? null : await api.addStockWithId(values);
+        if (widget.scanFrame == null && _ocrPhoto==null) await api.addStock(values);
+
+        _dirty=false;
+      if (mounted && (widget.scanFrame != null || _ocrPhoto!=null)) {
+          await pushAppScreen(context, BatchPhotosScreen(stockId: batch!['id'] as int, productId: widget.product.id, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, initialPurpose:_ocrPhoto==null?'scan':'expiry',scanFrame: _ocrPhoto==null?widget.scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));
         }
       } else {
         if(_assisted!=null && entry.batchUuid!=null) {
@@ -185,9 +197,14 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
             previousKind:entry.expiryKind,date:_assisted!.date.toIso8601String().split('T').first,kind:_assisted!.kind,source:_assisted!.source,updates:payload,revision:entry.revision);
         } else { await api.updateStock(entry.id, payload,expected:entry); }
       }
+      _dirty=false;
+      if(entry!=null && _ocrPhoto!=null && mounted){await pushAppScreen(context, BatchPhotosScreen(stockId:entry.id,productId:entry.productId,batchUuid:entry.batchUuid,productUuid:entry.productUuid,initialPurpose:'expiry',scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));_ocrPhoto=null;}
       if (!mounted) return;
       await context.read<StockProvider>().refresh();
       if (!mounted) return;
+      setState(()=>_dirty=false);
+      await WidgetsBinding.instance.endOfFrame;
+      if(!mounted)return;
       Navigator.of(context).pop(true);
     } catch (e) {
       if(mounted && entry!=null){
@@ -215,7 +232,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return SafeArea(
+    return UnsavedChanges(isDirty:()=>_dirty,child:SafeArea(
       child: ConstrainedBox(
         constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(context).height-MediaQuery.viewInsetsOf(context).bottom-MediaQuery.paddingOf(context).vertical),
         child:SingleChildScrollView(
@@ -226,19 +243,8 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
           children: [
             Row(
               children: [
-                if (widget.product.imageUrl != null) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: PrivateImage(
-                      context.read<ApiClient>().resolveImageUrl(widget.product.imageUrl!),
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox(width: 48, height: 48),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
+                ProductThumbnail(widget.product.imageUrl),
+                const SizedBox(width:12),
                 Expanded(
                   child: Text(widget.product.name, style: Theme.of(context).textTheme.titleLarge),
                 ),
@@ -302,7 +308,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
                         ChoiceChip(
                           label: Text(location.name),
                           selected: _selectedLocationId == location.id,
-                          onSelected: (_) => setState(() { _selectedLocationId = location.id; _selectedLocationUuid = location.locationUuid; }),
+                          onSelected: (_) => setState(() { _dirty=true;_selectedLocationId = location.id; _selectedLocationUuid = location.locationUuid; }),
                         ),
                     ],
                   ),
@@ -312,14 +318,15 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
             else ...[
               Text(dateKindLabel(l10n,_assisted?.kind ?? _dateKind), style: Theme.of(context).textTheme.labelMedium),
               if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
-              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
-              DateKindField(value:_dateKind,onChanged:(value)=>setState((){_assisted=null;_dateKind=value;})),
+              ExpiryDateField(key:_dateFieldKey,onEdited:()=>setState(()=>_dirty=true),value:_bestBeforeDate,onChanged:(date)=>setState((){_dirty=true;_assisted=null;_bestBeforeDate=date;})),
+              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,onPhoto:(photo)=>setState((){_dirty=true;_ocrPhoto=photo;}),initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_dirty=true;_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
+              DateKindField(value:_dateKind,onChanged:(value)=>setState((){_dirty=true;_assisted=null;_dateKind=value;})),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final days in [3, 7, 30])
+                  for (final days in [3, 7, 14, 30])
                     ActionChip(
                       label: Text(l10n.inDaysChipLabel(days)),
                       onPressed: () => _setBestBeforeOffset(days),
@@ -341,7 +348,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
               children: [
                 Expanded(
                   child: TextButton(
-                    onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                    onPressed: _saving ? null : () => Navigator.of(context).maybePop(),
                     child: Text(l10n.cancelButton),
                   ),
                 ),
@@ -364,6 +371,6 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
         ),
         ),
       ),
-    );
+    ));
   }
 }

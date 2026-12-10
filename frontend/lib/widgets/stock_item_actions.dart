@@ -38,6 +38,8 @@ class StockItemActions extends StatefulWidget {
   // Optional -- only the batch list offers it (#319). Null everywhere else
   // keeps those action rows exactly as they were.
   final VoidCallback? onEdit;
+  final VoidCallback? onPhotos;
+  final bool directActions;
   final Object dismissibleKey;
   // When set, renders as a colored-left-border/tinted card instead of a
   // plain row -- the Stock overview's "needs attention" section (#199 wireframe
@@ -58,6 +60,8 @@ class StockItemActions extends StatefulWidget {
     required this.onConsume,
     required this.onDelete,
     this.onEdit,
+    this.onPhotos,
+    this.directActions=false,
     required this.dismissibleKey,
     this.emphasizeStatus,
   });
@@ -123,6 +127,10 @@ class _StockItemActionsState extends State<StockItemActions> {
         subtitle: widget.subtitle,
         onTap: () => setState(() => _expanded = !_expanded),
         onLongPress: widget.onDelete,
+        trailing:widget.directActions?Row(mainAxisSize:MainAxisSize.min,children:[
+          if(widget.onEdit!=null)IconButton(tooltip:l10n.editBatchTitle,onPressed:widget.onEdit,icon:const Icon(Icons.edit_outlined)),
+          if(widget.onPhotos!=null)IconButton(tooltip:l10n.batchPhotosAction,onPressed:widget.onPhotos,icon:const Icon(Icons.photo_library_outlined)),
+        ]):null,
       ),
     );
     final emphasizeStatus = widget.emphasizeStatus;

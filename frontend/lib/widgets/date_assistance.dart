@@ -1,3 +1,6 @@
+import '../util/upload_image.dart';
+import '../util/expiry_date_input.dart';
+import 'expiry_date_field.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -42,6 +45,7 @@ class _DateCandidateDialog extends StatefulWidget {
 
 class _DateCandidateDialogState extends State<_DateCandidateDialog> {
   final controller = TextEditingController();
+  final _dateFieldKey=GlobalKey<ExpiryDateFieldState>();
   var kind = 'unknown';
   @override
   void dispose() {
@@ -49,14 +53,7 @@ class _DateCandidateDialogState extends State<_DateCandidateDialog> {
     super.dispose();
   }
 
-  DateTime? valid() {
-    final text = controller.text.trim();
-    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return null;
-    final parsed = DateTime.tryParse(text);
-    return parsed != null && parsed.year>=1 && parsed.year<=9999 && parsed.toIso8601String().split('T').first == text
-        ? parsed
-        : null;
-  }
+  DateTime? valid() => parseExpiryDate(controller.text).date;
 
   @override
   Widget build(BuildContext context) {
@@ -100,11 +97,7 @@ class _DateCandidateDialogState extends State<_DateCandidateDialog> {
                               : 'unknown';
                         }),
                 ),
-              TextField(
-                controller: controller,
-                decoration: InputDecoration(labelText: l10n.smartIsoDate),
-                onChanged: (_) => setState(() {}),
-              ),
+              ExpiryDateField(key:_dateFieldKey,value:valid(),onChanged:(date)=>setState((){controller.text=date==null?'':date.toIso8601String().split('T').first;})),
               DropdownButton<String>(
                 value: kind,
                 isExpanded: true,
@@ -134,10 +127,7 @@ class _DateCandidateDialogState extends State<_DateCandidateDialog> {
         FilledButton(
           onPressed: valid() == null
               ? null
-              : () => Navigator.pop(
-                  context,
-                  DateSelection(valid()!, kind, widget.source),
-                ),
+              : () {if(!(_dateFieldKey.currentState?.validate()??true))return; Navigator.pop(context,DateSelection(valid()!,kind,widget.source));},
           child: Text(l10n.smartConfirmDate),
         ),
       ],
@@ -150,19 +140,22 @@ class DateAssistance extends StatefulWidget {
   final List<Map<String, dynamic>> initialCandidates;
   final ValueChanged<DateSelection> onSelected;
   final Future<XFile?> Function(ImageSource)? picker;
+  final ValueChanged<PendingBatchPhoto?>? onPhoto;
   const DateAssistance({
     super.key,
     required this.value,
     required this.onSelected,
     this.initialCandidates = const [],
     this.picker,
+    this.onPhoto,
   });
   @override
   State<DateAssistance> createState() => _DateAssistanceState();
 }
 
 class _DateAssistanceState extends State<DateAssistance> {
-  bool _busy = false, _failed = false;
+  bool _busy = false, _failed = false, _unsupported=false, _attach=false;
+  PendingBatchPhoto? _pending;
   late final int _identity;
   int _generation = 0;
   final _draft = List.generate(
@@ -199,6 +192,7 @@ class _DateAssistanceState extends State<DateAssistance> {
     setState(() {
       _busy = true;
       _failed = false;
+      _unsupported=false;
     });
     try {
       final file = widget.picker == null
@@ -207,6 +201,8 @@ class _DateAssistanceState extends State<DateAssistance> {
       if (file == null || !_current || generation != _generation) return;
       if (await file.length() > 10 * 1024 * 1024) throw StateError('size');
       final bytes = await file.readAsBytes();
+      uploadImageType(bytes);
+      if(_current){setState(()=>_pending=PendingBatchPhoto(bytes,file.name));if(_attach)widget.onPhoto?.call(_pending);}
       if (!mounted || !_current || generation != _generation) return;
       final result = await context.read<ApiClient>().ocrDraft(
         bytes,
@@ -224,8 +220,8 @@ class _DateAssistanceState extends State<DateAssistance> {
         'ocr',
         original,
       );
-    } catch (_) {
-      if (_current && generation == _generation) setState(() => _failed = true);
+    } catch (error) {
+      if (_current && generation == _generation) setState(() { _failed = true; _unsupported=error is UnsupportedImageFormat || error is ApiException && error.statusCode==415; });
     } finally {
       if (_current && generation == _generation) setState(() => _busy = false);
     }
@@ -274,7 +270,9 @@ class _DateAssistanceState extends State<DateAssistance> {
             }),
             child: Text(l10n.cancelButton),
           ),
-        if (_failed) Text(l10n.smartOcrFailure),
+        Text(_attach?l10n.ocrAttachmentReview:l10n.ocrOnlyHint),
+        if(_pending!=null && widget.onPhoto!=null) CheckboxListTile(contentPadding:EdgeInsets.zero,value:_attach,title:Text(l10n.attachOcrPhoto),onChanged:(value){setState(()=>_attach=value??false);widget.onPhoto?.call(_attach?_pending:null);}),
+        if (_failed) ...[Text(_unsupported?l10n.ocrUnsupported:l10n.smartOcrFailure),Text(l10n.ocrRetryHint)],
       ],
     );
   }
