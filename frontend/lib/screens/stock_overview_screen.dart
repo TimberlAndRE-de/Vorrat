@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import '../widgets/date_assistance.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart';
@@ -649,7 +650,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
       // based on, so an opened batch with no best-before date still gets a
       // countdown here instead of silently showing nothing.
       if (item.effectiveExpiryDate != null)
-        relativeLabel(context, item.effectiveExpiryDate!, RelativeDateKind.expiry),
+        '${dateKindLabel(AppLocalizations.of(context)!,item.effectiveExpiryDate!=item.bestBeforeDate?'opened_shelf_life':item.expiryKind)}: ${relativeLabel(context, item.effectiveExpiryDate!, RelativeDateKind.expiry)}',
       if (item.purchasedDate != null)
         relativeLabel(context, item.purchasedDate!, RelativeDateKind.purchased),
       if (item.openedAt != null) relativeLabel(context, item.openedAt!, RelativeDateKind.opened),

@@ -742,5 +742,9 @@
   "historicalUnknown": "Historical product identity unknown",
   "undoUnavailable": "This operation can no longer be restored. Its historical record is preserved.",
   "reviewCurrentValues": "Review current values",
-  "keepEditableInput": "Keep my input for review"
+  "keepEditableInput": "Keep my input for review",
+  "numberInvalid": "Enter a finite number in the allowed range. Use a decimal comma or point, without grouping separators.",
+  "dateKindField": "Printed date kind",
+  "noPrintedDate": "No printed date",
+  "numberAmbiguous": "Ambiguous separator. Grouping is not supported. For three fractional digits, add a trailing zero (for example 1.2340)."
 }

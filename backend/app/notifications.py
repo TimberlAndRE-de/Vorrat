@@ -44,7 +44,7 @@ def conditions(db):
                 'location':entry.location.name if entry.location else None,'threshold_days':horizon}})
     for product in products:
         amount=amounts.get(product.id,0)
-        if amount>=product.low_stock_threshold:continue
+        if amount>product.low_stock_threshold+abs(product.low_stock_threshold)*1e-15:continue
         found.append({'key':'low_stock:'+product.product_uuid,'kind':'low_stock','criteria':[product.low_stock_threshold,revisions.get('restock:'+product.product_uuid,0)],
             'payload':{'product_uuid':product.product_uuid,'product_name':product.name,'quantity':amount,'unit':product.quantity_unit,
                 'threshold':product.low_stock_threshold,'date':None,'location':None}})

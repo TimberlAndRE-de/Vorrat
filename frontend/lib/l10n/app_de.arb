@@ -486,5 +486,9 @@
   "historicalUnknown": "Historische Produktidentität unbekannt",
   "undoUnavailable": "Dieser Vorgang kann nicht mehr wiederhergestellt werden. Der historische Eintrag bleibt erhalten.",
   "reviewCurrentValues": "Aktuelle Werte prüfen",
-  "keepEditableInput": "Meine Eingaben zum Prüfen behalten"
+  "keepEditableInput": "Meine Eingaben zum Prüfen behalten",
+  "numberInvalid": "Gib eine endliche Zahl im erlaubten Bereich ein. Verwende Dezimalkomma oder Dezimalpunkt ohne Tausendertrennzeichen.",
+  "dateKindField": "Art des aufgedruckten Datums",
+  "noPrintedDate": "Kein aufgedrucktes Datum",
+  "numberAmbiguous": "Mehrdeutiges Trennzeichen. Tausendergruppen werden nicht unterstützt. Ergänze bei drei Nachkommastellen eine Null (zum Beispiel 1,2340)."
 }

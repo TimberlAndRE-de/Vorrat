@@ -28,7 +28,7 @@ def low_stock_products_query(db: Session):
         .outerjoin(StockEntry, StockEntry.product_id == Product.id)
         .filter(Product.low_stock_threshold.isnot(None),Product.is_deleted.is_(False))
         .group_by(Product.id)
-        .having(func.coalesce(func.sum(StockEntry.amount), 0) <= Product.low_stock_threshold)
+        .having(func.coalesce(func.sum(StockEntry.amount), 0) <= Product.low_stock_threshold + func.abs(Product.low_stock_threshold)*1e-15)
     )
 
 

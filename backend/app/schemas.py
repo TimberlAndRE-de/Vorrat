@@ -44,13 +44,13 @@ class ProductCreate(BaseModel):
     category_id: int | None = None
     quantity_unit: str = "pcs"
     default_location_id: int | None = None
-    default_best_before_days: int | None = None
-    default_open_shelf_life_days: int | None = None
-    low_stock_threshold: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    target_stock_level: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    default_consume_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    default_best_before_days: int | None = Field(default=None,ge=0,le=36500)
+    default_open_shelf_life_days: int | None = Field(default=None,ge=0,le=36500)
+    low_stock_threshold: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    target_stock_level: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    default_consume_amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     does_not_spoil: bool = False
-    expiring_soon_days: int | None = Field(default=None, gt=0)
+    expiring_soon_days: int | None = Field(default=None, gt=0,le=36500)
 
     _strip_name = field_validator("name", mode="before")(_strip_name)
     _normalize_barcode = field_validator("barcode", mode="before")(normalize_barcode)
@@ -63,13 +63,13 @@ class ProductUpdate(BaseModel):
     category_id: int | None = None
     quantity_unit: str | None = None
     default_location_id: int | None = None
-    default_best_before_days: int | None = None
-    default_open_shelf_life_days: int | None = None
-    low_stock_threshold: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    target_stock_level: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    default_consume_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    default_best_before_days: int | None = Field(default=None,ge=0,le=36500)
+    default_open_shelf_life_days: int | None = Field(default=None,ge=0,le=36500)
+    low_stock_threshold: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    target_stock_level: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    default_consume_amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     does_not_spoil: bool | None = None
-    expiring_soon_days: int | None = Field(default=None, gt=0)
+    expiring_soon_days: int | None = Field(default=None, gt=0,le=36500)
 
     _strip_name = field_validator("name", mode="before")(_strip_name)
     _normalize_barcode = field_validator("barcode", mode="before")(normalize_barcode)
@@ -120,27 +120,27 @@ class StockEntryCreate(BaseModel):
     product_revision: int
     product_id: int
     location_id: int | None = None
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: float = Field(gt=0, le=1e12, allow_inf_nan=False)
     best_before_date: date | None = None
     expiry_kind: Literal['best_before','use_by','expiration','unknown'] = 'best_before'
     purchased_date: date | None = None
     # Per-unit price -- see StockEntry.price's docstring in models.py for
     # why per-unit rather than a total for the whole entry.
-    price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    price: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
 
 
 class StockEntryUpdate(BaseModel):
     location_id: int | None = None
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     best_before_date: date | None = None
     expiry_kind: Literal['best_before','use_by','expiration','unknown'] | None = None
     purchased_date: date | None = None
     opened_at: date | None = None
-    price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    price: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
 
 
 class StockEntryConsume(BaseModel):
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: float = Field(gt=0, le=1e12, allow_inf_nan=False)
     reason: Literal["used", "spoiled"] = "used"
 
 
@@ -176,6 +176,8 @@ class StockConsumeResult(BaseModel):
 
 
 class StockOverviewItem(StockEntryRead):
+    product_open_shelf_life_days: int | None = None
+    product_does_not_spoil: bool = False
     product_name: str
     product_barcode: str | None
     product_category: str | None
@@ -261,7 +263,7 @@ class AppSettingsUpdate(BaseModel):
     added (#324), a required field would mean any partial update silently
     reset the other one."""
 
-    expiring_soon_days: int | None = Field(default=None, gt=0)
+    expiring_soon_days: int | None = Field(default=None, gt=0,le=36500)
     notifications_enabled: bool | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
 
@@ -306,7 +308,7 @@ class ShoppingListItemCreate(BaseModel):
     product_revision: int | None = None
     product_id: int | None = None
     name: str | None = Field(default=None, min_length=1)
-    amount: float = Field(default=1, gt=0, allow_inf_nan=False)
+    amount: float = Field(default=1, gt=0, le=1e12, allow_inf_nan=False)
     unit: str | None = None
     category_id: int | None = None
 
@@ -330,7 +332,7 @@ class ShoppingListItemUpdate(BaseModel):
     product_revision: int | None = None
     product_id: int | None = None
     name: str | None = Field(default=None, min_length=1)
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     unit: str | None = None
     done: bool | None = None
     category_id: int | None = None

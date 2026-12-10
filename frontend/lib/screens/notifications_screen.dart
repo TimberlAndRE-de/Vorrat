@@ -179,7 +179,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         names[item['kind']] ?? '',
                         '${payload['quantity']} ${payload['unit']}',
                         if (payload['date'] != null)
-                          '${dateKindLabel(l10n, payload['date_kind'] as String? ?? 'best_before')}: ${payload['date']}',
+                          '${dateKindLabel(l10n, payload['date_kind'] as String? ?? 'unknown')}: ${payload['date']}',
                         if (payload['location'] != null)
                           payload['location'] as String,
                         if (payload['threshold'] != null)
