@@ -461,7 +461,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           QuantityUnitField(
             value: _quantityUnit,
             label: l10n.quantityUnitLabel,
-            onChanged: (value) => setState(() => _quantityUnit = value),
+            onChanged: (value) => setState((){_dirty=true;_quantityUnit=value;}),
           ),
           const SizedBox(height: 12),
           // Same inline-create field as the category above (#338):
@@ -484,7 +484,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             title: Text(l10n.doesNotSpoilLabel),
             subtitle: Text(l10n.doesNotSpoilHint),
             value: _doesNotSpoil,
-            onChanged: (value) => setState(() => _doesNotSpoil = value),
+            onChanged: (value) => setState((){_dirty=true;_doesNotSpoil=value;}),
           ),
           const SizedBox(height: 12),
           TextField(

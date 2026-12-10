@@ -319,8 +319,8 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
               Text(dateKindLabel(l10n,_assisted?.kind ?? _dateKind), style: Theme.of(context).textTheme.labelMedium),
               if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
               ExpiryDateField(key:_dateFieldKey,onEdited:()=>setState(()=>_dirty=true),value:_bestBeforeDate,onChanged:(date)=>setState((){_dirty=true;_assisted=null;_bestBeforeDate=date;})),
-              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,onPhoto:(photo)=>_ocrPhoto=photo,initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_dirty=true;_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
-              DateKindField(value:_dateKind,onChanged:(value)=>setState((){_assisted=null;_dateKind=value;})),
+              DateAssistance(key:ValueKey(widget.entry?.batchUuid??'new:${widget.product.productUuid??widget.product.id}'),value:_bestBeforeDate,onPhoto:(photo)=>setState((){_dirty=true;_ocrPhoto=photo;}),initialCandidates:widget.dateCandidates,onSelected:(selection)=>setState((){_dirty=true;_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
+              DateKindField(value:_dateKind,onChanged:(value)=>setState((){_dirty=true;_assisted=null;_dateKind=value;})),
               const SizedBox(height: 4),
               Wrap(
                 spacing: 8,

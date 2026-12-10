@@ -370,7 +370,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         child: QuantityUnitField(
                           value: _quantityUnit,
                           label: l10n.unitLabel,
-                          onChanged: (value) => setState(() => _quantityUnit = value),
+                          onChanged: (value) => setState((){_dirty=true;_quantityUnit=value;}),
                         ),
                       ),
                     ],
@@ -392,9 +392,9 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   ),
                 if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
                 if(!_doesNotSpoil) ExpiryDateField(key:_dateFieldKey,onEdited:()=>setState(()=>_dirty=true),value:_bestBeforeDate,onChanged:(date)=>setState((){_dirty=true;_assisted=null;_bestBeforeDate=date;})),
-                if(!_doesNotSpoil) DateAssistance(key:ValueKey(widget.existingProduct?.productUuid??widget.barcode??'manual'),value:_bestBeforeDate,onPhoto:(photo)=>_ocrPhoto=photo,initialCandidates:widget.dateCandidates,
+                if(!_doesNotSpoil) DateAssistance(key:ValueKey(widget.existingProduct?.productUuid??widget.barcode??'manual'),value:_bestBeforeDate,onPhoto:(photo)=>setState((){_dirty=true;_ocrPhoto=photo;}),initialCandidates:widget.dateCandidates,
                   onSelected:(selection)=>setState((){_dirty=true;_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
-                if(!_doesNotSpoil) DateKindField(value:_dateKind,onChanged:(value)=>setState((){_assisted=null;_dateKind=value;})),
+                if(!_doesNotSpoil) DateKindField(value:_dateKind,onChanged:(value)=>setState((){_dirty=true;_assisted=null;_dateKind=value;})),
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _saving ? null : _save,

@@ -8,6 +8,7 @@ import 'package:vorrat/screens/product_batches_screen.dart';
 import 'package:vorrat/state/settings_provider.dart';
 import 'package:vorrat/state/stock_provider.dart';
 import 'package:vorrat/widgets/add_batch_sheet.dart';
+import 'package:vorrat/widgets/date_assistance.dart';
 
 class FakeApiClient extends ApiClient {
   FakeApiClient(super.settings);
@@ -234,7 +235,8 @@ void main() {
     semanticsHandle.dispose();
   });
 
-  testWidgets('explicit batch cancel protects dirty input and writes nothing', (tester) async {
+  for (final changeDateKind in [false, true]) {
+  testWidgets('explicit batch cancel protects dirty input (date kind=$changeDateKind) and writes nothing', (tester) async {
     final settings = SettingsProvider();
     final api = FakeApiClient(settings);
     await tester.pumpWidget(_app(api, settings));
@@ -243,7 +245,12 @@ void main() {
     await tester.pumpAndSettle();
     final sheet = find.byType(AddBatchSheet);
     final amount = find.descendant(of: sheet, matching: find.byType(TextField)).first;
-    await tester.enterText(amount, '9');
+    if (changeDateKind) {
+      tester.widget<DateKindField>(find.descendant(of: sheet, matching: find.byType(DateKindField))).onChanged('use_by');
+      await tester.pumpAndSettle();
+    } else {
+      await tester.enterText(amount, '9');
+    }
     final cancel = find.descendant(of: sheet, matching: find.widgetWithText(TextButton, 'Cancel'));
     await tester.ensureVisible(cancel);
     await tester.pumpAndSettle();
@@ -252,7 +259,10 @@ void main() {
     expect(find.text('Discard unsaved changes?'), findsOneWidget);
     await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(amount).controller!.text, '9');
+    expect(tester.widget<TextField>(amount).controller!.text, changeDateKind ? '1' : '9');
+    if (changeDateKind) {
+      expect(tester.widget<DateKindField>(find.descendant(of: sheet, matching: find.byType(DateKindField))).value, 'use_by');
+    }
     expect(api.addStockCalled, isFalse);
     await tester.tap(cancel);
     await tester.pumpAndSettle();
@@ -262,6 +272,8 @@ void main() {
     expect(api.addStockCalled, isFalse);
     expect(api.updatedStock, isNull);
   });
+
+  }
 
   // #319: correcting a batch used to mean delete-and-re-add, and delete
   // writes a "spoiled" consumption-log row -- so a typo fix showed up as

@@ -34,7 +34,7 @@ def main():
         errors=[]
         page.on('pageerror',lambda error:errors.append(str(error)))
         def record(request):
-            if '/api/ocr/expiry-label' in request.url or re.search(r'/api/stock/\d+/photos$',request.url):
+            if request.method=='POST' and ('/api/ocr/expiry-label' in request.url or re.search(r'/api/stock/\d+/photos$',request.url)):
                 content=request.post_data_buffer or b''
                 envelope=BytesParser(policy=default).parsebytes(b'Content-Type: '+request.headers.get('content-type','').encode()+b'\r\nMIME-Version: 1.0\r\n\r\n'+content)
                 part=next((part for part in envelope.walk() if part.get_param('name',header='content-disposition')=='file'),None)
@@ -55,17 +55,20 @@ def main():
             placeholder=page.locator('flt-semantics-placeholder')
             if placeholder.count():placeholder.dispatch_event('click')
             page.locator('flt-semantics').first.wait_for(state='attached')
-        def screenshot(name):page.screenshot(path=str(ROOT/(name+'.png')),full_page=True)
+        def screenshot(name):page.screenshot(path=str(ROOT/(name+'.png')),full_page=False)
         def upload(image,name=None,source='Choose photo from gallery'):
             with page.expect_file_chooser() as picker:button(source).click()
             with page.expect_response('**/api/ocr/expiry-label',timeout=45000) as response:
                 picker.value.set_files({'name':name or image,'mimeType':'application/octet-stream','buffer':(ROOT/image).read_bytes()})
             return response.value
-        def review(date='31027'):
+        def review(date='31027',capture=False):
             text('Review date candidates').wait_for()
             field=page.get_by_role('textbox',name=re.compile('Expiry date'))
             enter(field,date)
             page.get_by_text('03.10.2027',exact=True).wait_for()
+            if capture:
+                screenshot('ocr-success-desktop')
+                page.set_viewport_size({'width':390,'height':844});page.wait_for_timeout(500);screenshot('ocr-success-mobile');page.set_viewport_size({'width':1200,'height':1000})
             button('Confirm this date').click()
             text('Review date candidates').wait_for(state='hidden')
         try:
@@ -127,10 +130,8 @@ def main():
                 last=uploads[-1]
                 assert last['multipart'] and last['part_mime']==mime and last['csrf_present'],last
                 assert last['image_sha256']==hashlib.sha256((ROOT/image).read_bytes()).hexdigest()
-                text('Review date candidates').wait_for();screenshot('ocr-success-desktop')
-                if filename=='label.png':
-                    page.set_viewport_size({'width':390,'height':844});page.wait_for_timeout(200);screenshot('ocr-success-mobile');page.set_viewport_size({'width':1200,'height':1000})
-                review();check('real '+source+' '+filename+' bytes MIME and explicit manual confirmation')
+                text('Review date candidates').wait_for()
+                review(capture=filename=='label.png');check('real '+source+' '+filename+' bytes MIME and explicit manual confirmation')
             # Inactive/resumed browser events exercise the deployed lifecycle observer.
             page.evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'hidden'});document.dispatchEvent(new Event('visibilitychange'))")
             page.evaluate("Object.defineProperty(document,'visibilityState',{configurable:true,get:()=> 'visible'});document.dispatchEvent(new Event('visibilitychange'))")
