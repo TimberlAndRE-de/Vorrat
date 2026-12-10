@@ -1,3 +1,4 @@
+import '../util/upload_image.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
@@ -133,24 +134,6 @@ http.Response _checked(http.Response res) {
   return res;
 }
 
-/// Extension-based guess, matching the backend's own whitelist
-/// (products.py's _ALLOWED_IMAGE_TYPES) -- image_picker's XFile.mimeType
-/// isn't reliably populated across platforms, so this is the simplest thing
-/// that actually works rather than a real (and equally guessable) magic-byte
-/// sniff. Defaults to JPEG: both platform image pickers hand back a .jpg for
-/// camera captures, so an unrecognized/missing extension is far more likely
-/// a bare filename than a real non-image upload -- and the backend has the
-/// final say regardless.
-http.MediaType _imageContentType(String filename) {
-  final ext = filename.toLowerCase().split('.').last;
-  return switch (ext) {
-    'png' => http.MediaType('image', 'png'),
-    'webp' => http.MediaType('image', 'webp'),
-    'gif' => http.MediaType('image', 'gif'),
-    _ => http.MediaType('image', 'jpeg'),
-  };
-}
-
 class ApiClient extends ChangeNotifier {
   final SettingsProvider settings;
   final Map<int,String> _undoIdentities={};
@@ -228,6 +211,7 @@ class ApiClient extends ChangeNotifier {
   }
 
   void clearAuthentication({bool preservePendingLogout = false}) {
+    _imageCache.clear();
     _resetPersonalPreferences();
     sessionChecked = true;
     currentUser = null;
@@ -277,10 +261,17 @@ class ApiClient extends ChangeNotifier {
               as Map<String, dynamic>;
       if (generation != identityVersion) throw StaleSessionResponse();
       _transport.csrfToken = data['csrf_token'] as String;
+      final verified=data['user'] as Map<String,dynamic>;
+      final previous=currentUser;
+      final sameIdentity=previous!=null && verified['account_id'] is String &&
+          (verified['account_id'] as String).isNotEmpty &&
+          ['account_id','id','username','is_admin'].every((key)=>previous[key]==verified[key]);
       sessionChecked = true;
-      currentUser = data['user'] as Map<String, dynamic>;
-      identityVersion++;
-      _transport.invalidatePending();
+      currentUser = verified;
+      // A verified same-account resume must not dispose camera/gallery drafts.
+      // Missing/different account identity or changed privileges still invalidate
+      // every pending response and identity-keyed subtree, as does a 401.
+      if(!sameIdentity){identityVersion++;_transport.invalidatePending();}
       notifyListeners();
     } catch (error) {
       if (generation == identityVersion &&
@@ -460,7 +451,19 @@ class ApiClient extends ChangeNotifier {
     )).bodyBytes;
   }
 
-  Future<Uint8List> loadImage(String url) async {
+  final _imageCache=<String,Future<Uint8List>>{};
+  int _imageEpoch=-1;
+  Future<Uint8List> loadImage(String url) {
+    if(_imageEpoch!=identityVersion){_imageCache.clear();_imageEpoch=identityVersion;}
+    final key='$identityVersion:$url';
+    if(_imageCache.containsKey(key))return _imageCache[key]!;
+    if(_imageCache.length>=24)_imageCache.remove(_imageCache.keys.first);
+    final result=_loadImage(url);
+    _imageCache[key]=result;
+    result.then((bytes){if(bytes.length>512*1024)_imageCache.remove(key);},onError:(Object error){_imageCache.remove(key);});
+    return result;
+  }
+  Future<Uint8List> _loadImage(String url) async {
     final generation = identityVersion;
     final uri = Uri.parse(resolveImageUrl(url));
     final backend = Uri.base.resolveUri(_uri('/api/health'));
@@ -472,7 +475,7 @@ class ApiClient extends ChangeNotifier {
     final private = uri.origin == backend.origin;
     if (private &&
         (!RegExp(r'^(?:/uploads/[A-Za-z0-9][A-Za-z0-9_.-]*|/api/batch-photos/[a-f0-9]{32}/(?:image|thumbnail)|/api/legacy-product-images/[A-Za-z0-9-]{1,64}/image)$').hasMatch(uri.path) ||
-            uri.query.isNotEmpty ||
+            (uri.query.isNotEmpty && !(uri.path.startsWith('/uploads/') && uri.query=='thumbnail=1')) ||
             uri.path.contains('..'))) {
       throw ArgumentError('Unexpected private image path');
     }
@@ -734,11 +737,8 @@ class ApiClient extends ChangeNotifier {
   Future<http.Response> _delete(String path, [Map<String,String>? extra]) =>
       _request(() => _transport.delete(_uri(path),headers:extra).timeout(_timeout));
 
-  Future<http.Response> _multipart(http.MultipartRequest request) => _request(
-    () async => http.Response.fromStream(
-      await _transport.send(request).timeout(_uploadTimeout),
-    ),
-  );
+  Future<http.Response> _multipart(http.MultipartRequest request,{Duration timeout=_uploadTimeout}) =>
+      _request(()=>_transport.send(request).then((response)=>http.Response.fromStream(response)).timeout(timeout));
 
   /// Returns the decoded /api/health body (includes "version"), or null if
   /// the server couldn't be reached — lets callers show which version is
@@ -893,8 +893,7 @@ class ApiClient extends ChangeNotifier {
               'file',
               bytes,
               filename: filename,
-              contentType: bytes.length >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71
-                  ? http.MediaType('image', 'png') : _imageContentType(filename),
+              contentType: uploadImageType(bytes),
             ),
           );
     final res = await _multipart(request);
@@ -1202,8 +1201,8 @@ class ApiClient extends ChangeNotifier {
     final request=http.MultipartRequest('POST',_uri('/api/ocr/expiry-label'))
       ..headers.addAll({'X-Vorrat-Account':'$owner','X-Vorrat-Draft':draft})
       ..files.add(http.MultipartFile.fromBytes('file',bytes,filename:filename,
-        contentType:bytes.length>=4 && bytes[0]==137 && bytes[1]==80 ? http.MediaType('image','png'):_imageContentType(filename)));
-    return jsonDecode((await _multipart(request)).body) as Map<String,dynamic>;
+        contentType:uploadImageType(bytes)));
+    return jsonDecode((await _multipart(request,timeout:const Duration(seconds:30))).body) as Map<String,dynamic>;
   }
   Future<Map<String,dynamic>> ocrPhoto(int id,String photo,String batchUuid) async => jsonDecode((await _request(() => _transport.post(
     _uri('/api/stock/$id/photos/$photo/ocr'),headers:{'X-Vorrat-Batch':batchUuid}).timeout(const Duration(seconds:20)))).body) as Map<String,dynamic>;

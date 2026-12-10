@@ -187,6 +187,20 @@ jobs:
         working-directory: backend
         run: uv run python scripts/nonroot_runtime_test.py vorrat
 
+      - name: Verify real browser uploads, date entry and navigation
+        run: python3 backend/scripts/browser_regression_test.py vorrat
+
+      - name: Retain synthetic browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: synthetic-browser-regression
+          path: |
+            .verification/browser-v201/*.png
+            .verification/browser-v201/results.json
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Verify local OCR engine, resource limits and image footprint
         run: |
           docker run --rm --network none --entrypoint python vorrat -m scripts.ocr_resource_test

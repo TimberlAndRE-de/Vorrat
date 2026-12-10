@@ -490,5 +490,19 @@
   "numberInvalid": "Gib eine endliche Zahl im erlaubten Bereich ein. Verwende Dezimalkomma oder Dezimalpunkt ohne Tausendertrennzeichen.",
   "dateKindField": "Art des aufgedruckten Datums",
   "noPrintedDate": "Kein aufgedrucktes Datum",
-  "numberAmbiguous": "Mehrdeutiges Trennzeichen. Tausendergruppen werden nicht unterstützt. Ergänze bei drei Nachkommastellen eine Null (zum Beispiel 1,2340)."
+  "numberAmbiguous": "Mehrdeutiges Trennzeichen. Tausendergruppen werden nicht unterstützt. Ergänze bei drei Nachkommastellen eine Null (zum Beispiel 1,2340).",
+  "fastExpiryDate": "Ablaufdatum (tippen oder einfügen)",
+  "fastDateYearPolicy": "Kurze Jahreszahlen bedeuten 2000–2099. Ältere Jahre vierstellig eingeben.",
+  "fastDateInvalid": "Bitte ein vollständiges, gültiges Datum eingeben.",
+  "fastDateAmbiguous": "Mehrdeutiges Datum. Punkte oder JJJJ-MM-TT verwenden.",
+  "clearDateTooltip": "Ablaufdatum löschen",
+  "ocrOnlyHint": "Nur zur Texterkennung. Das Foto wird nicht automatisch gespeichert.",
+  "attachOcrPhoto": "Dieses Foto an die gespeicherte Charge anhängen",
+  "ocrUnsupported": "Nicht unterstütztes oder ungültiges Bild. JPEG, PNG oder WebP verwenden; HEIC/HEIF vorher konvertieren.",
+  "ocrRetryHint": "Erneut versuchen oder Datum manuell eingeben. Ihre Eingaben bleiben erhalten.",
+  "unsavedTitle": "Ungespeicherte Änderungen verwerfen?",
+  "discardChanges": "Änderungen verwerfen",
+  "keepEditing": "Weiter bearbeiten",
+  "batchPhotosAction": "Chargenfotos",
+  "ocrAttachmentReview": "Nach dem Speichern das Anhängen unter Chargenfotos prüfen und bestätigen."
 }

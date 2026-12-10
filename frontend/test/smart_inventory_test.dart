@@ -310,7 +310,7 @@ void main() {
           value: null,
           onSelected: (value) => selected = value,
           picker: (_) async =>
-              XFile.fromData(Uint8List.fromList([1, 2, 3]), name: 'label.png'),
+              XFile.fromData(Uint8List.fromList([137,80,78,71,13,10,26,10]), name: 'label.png'),
         ),
       );
       await tester.pumpWidget(wrap(api, const Locale('en'), child('old')));

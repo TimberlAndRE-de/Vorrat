@@ -92,6 +92,9 @@ void main() {
     final amountField = find.descendant(of: find.byType(AddBatchSheet), matching: find.byType(TextField)).first;
     expect(tester.widget<TextField>(amountField).controller!.text, '2');
 
+    await tester.ensureVisible(find.descendant(of: find.byType(AddBatchSheet), matching: find.widgetWithText(FilledButton, 'Add')));
+    await tester.pumpAndSettle();
+
     await tester.tap(
       find.descendant(of: find.byType(AddBatchSheet), matching: find.widgetWithText(FilledButton, 'Add')),
     );

@@ -1,3 +1,5 @@
+import '../widgets/product_thumbnail.dart';
+import '../navigation.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -149,9 +151,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _edit(Product product) async {
-    final updated = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute(builder: (_) => ProductEditScreen(product: product)));
+    final updated = await pushAppScreen<bool>(context, ProductEditScreen(product: product));
     if (updated == true) await _refresh();
   }
 
@@ -238,6 +238,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
               items: _visibleProducts,
               onRefresh: _refresh,
               itemBuilder: (context, product) => ListTile(
+                leading:ProductThumbnail(product.imageUrl),
                 title: Text(product.name),
                 subtitle: product.barcode != null ? Text(product.barcode!) : null,
                 onTap: () => _edit(product),
@@ -247,12 +248,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                     IconButton(
                       icon: const Icon(Icons.inventory_2_outlined),
                       tooltip: l10n.viewStockBatchesTooltip,
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              ProductBatchesScreen(productId: product.id, productName: product.name),
-                        ),
-                      ),
+                      onPressed: () => pushAppScreen(context, ProductBatchesScreen(productId: product.id, productName: product.name)),
                     ),
                     // An overflow rather than a third icon: merging is rare
                     // enough not to earn a permanent slot, and the row is

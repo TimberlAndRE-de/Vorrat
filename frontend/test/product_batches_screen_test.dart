@@ -193,6 +193,8 @@ void main() {
 
     // The product detail screen's own action row also has an "Add" button
     // (opens this same sheet) -- scope the tap to the sheet's own button.
+    await tester.ensureVisible(find.descendant(of: find.byType(AddBatchSheet), matching: find.widgetWithText(FilledButton, 'Add')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: find.byType(AddBatchSheet), matching: find.widgetWithText(FilledButton, 'Add')),
     );
@@ -254,6 +256,8 @@ void main() {
     expect(tester.widget<TextField>(amountField).controller!.text, '2');
 
     await tester.enterText(amountField, '6');
+    await tester.ensureVisible(find.descendant(of: find.byType(AddBatchSheet), matching: find.widgetWithText(FilledButton, 'Save')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: find.byType(AddBatchSheet), matching: find.widgetWithText(FilledButton, 'Save')),
     );

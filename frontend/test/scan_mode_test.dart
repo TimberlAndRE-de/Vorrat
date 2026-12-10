@@ -338,10 +338,12 @@ void main() {
     expect(find.text('Scan'), findsOneWidget);
     // Amount is now a stepper (a caption label beside a plain TextField, no
     // -/+ pressed) rather than a labeled TextField. The sheet also has an
-    // optional price field, so two TextFields are expected.
+    // optional price field, and fast date input, so three TextFields are expected.
     expect(find.text('Amount'), findsOneWidget);
-    expect(find.byType(TextField), findsNWidgets(2));
+    expect(find.byType(TextField), findsNWidgets(3));
 
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add'));
+    await tester.pump(const Duration(milliseconds:300));
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));

@@ -28,6 +28,7 @@ class ExpiryBucket {
 class ProductGroup {
   final int productId;
   final String productName;
+  final String? imageUrl;
   final double totalAmount;
   final String status;
   final Set<String> locationNames;
@@ -36,6 +37,7 @@ class ProductGroup {
   ProductGroup({
     required this.productId,
     required this.productName,
+    this.imageUrl,
     required this.totalAmount,
     required this.status,
     required this.locationNames,
@@ -204,6 +206,7 @@ class StockProvider extends ChangeNotifier {
       return ProductGroup(
         productId: productId,
         productName: batches.first.productName,
+        imageUrl: batches.first.productImageUrl,
         totalAmount: trueTotalByProduct[productId] ?? 0,
         status: worstStatus,
         locationNames: {

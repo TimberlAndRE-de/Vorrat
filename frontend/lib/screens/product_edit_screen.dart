@@ -1,3 +1,4 @@
+import '../widgets/unsaved_changes.dart';
 import '../util/numeric_input.dart';
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +41,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   String? _selectedLocationUuid;
   String? _imageUrl;
   bool _saving = false;
+  bool _dirty=false;
   bool _showNumberErrors=false;
   late Product _expectedProduct;
   bool _refreshingFromOff = false;
@@ -89,6 +91,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _imageUrl = p.imageUrl;
     _extraBarcodes = List<String>.from(p.extraBarcodes);
     _newBarcodeController = TextEditingController();
+    for(final controller in [_nameController,_bestBeforeDaysController,_openShelfLifeDaysController,_lowStockThresholdController,_targetStockLevelController,_expiringSoonDaysController,_defaultConsumeAmountController]){controller.addListener((){if(mounted)setState(()=>_dirty=true);});}
   }
 
   @override
@@ -187,6 +190,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         if (_imageUrl != widget.product.imageUrl) 'image_url': _imageUrl,
       },expected:_expectedProduct);
       if (!mounted) return;
+      setState(()=>_dirty=false);
+      await WidgetsBinding.instance.endOfFrame;
+      if(!mounted)return;
       Navigator.of(context).pop(true);
     } catch (e) {
       if(mounted){
@@ -348,7 +354,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
+    return UnsavedChanges(isDirty:()=>_dirty,child:Scaffold(
       appBar: AppBar(
         title: Text(l10n.editProductTitle),
         actions: [
@@ -445,7 +451,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             load: (api) => api.listCategories(),
             create: (api, name) => api.createCategory(name),
             errorMessage: (e) => l10n.couldNotAddCategory('$e'),
-            onChanged: (category) => setState(() {
+            onChanged: (category) => setState(() { _dirty=true;
               _categoryId = category?.id;
               _categoryUuid = category?.categoryUuid;
               _categoryName = category?.name;
@@ -470,7 +476,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             load: (api) => api.listLocations(),
             create: (api, name) => api.createLocation(name),
             errorMessage: (e) => l10n.couldNotAddLocation('$e'),
-            onChanged: (location) => setState(() { _selectedLocationId = location?.id; _selectedLocationUuid = location?.locationUuid; }),
+            onChanged: (location) => setState(() { _dirty=true;_selectedLocationId = location?.id; _selectedLocationUuid = location?.locationUuid; }),
           ),
           const SizedBox(height: 12),
           SwitchListTile(
@@ -562,6 +568,6 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

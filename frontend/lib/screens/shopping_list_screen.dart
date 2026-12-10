@@ -1,3 +1,4 @@
+import '../widgets/product_thumbnail.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -372,7 +373,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
               itemCount: options.length,
               itemBuilder: (context, index) {
                 final option = options.elementAt(index);
-                return ListTile(title: Text(option.name), onTap: () => onSelected(option));
+                return ListTile(leading:ProductThumbnail(option.imageUrl),title: Text(option.name), onTap: () => onSelected(option));
               },
             ),
           ),

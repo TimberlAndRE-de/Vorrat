@@ -1,3 +1,4 @@
+import '../navigation.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -257,9 +258,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _scanToConnect() async {
-    final url = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const _QrConnectScanner()),
-    );
+    final url = await pushAppScreen<String>(context, const _QrConnectScanner());
     if (url == null || !mounted) return;
     _controller.text = url;
     await _testConnection();
@@ -308,23 +307,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ListTile(
                   leading: const Icon(Icons.account_circle),
                   title: Text(l10n.authAccount),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const AccountScreen(),
-                    ),
-                  ),
+                  onTap: () => pushAppScreen(context, const AccountScreen()),
                 ),
               ListTile(
                 leading: const Icon(Icons.tune),
                 title: Text(l10n.personalPreferences),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const PersonalPreferencesScreen(),
-                  ),
-                ),
+                onTap: () => pushAppScreen(context, const PersonalPreferencesScreen()),
               ),
               ListTile(leading:const Icon(Icons.notifications_none),title:Text(l10n.smartNotifications),
-                onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const NotificationsScreen()))),
+                onTap:()=>pushAppScreen(context, const NotificationsScreen())),
               SwitchListTile(value: settings.retainScanPhotos, onChanged: settings.setRetainScanPhotos,
                 title: Text(l10n.retainScanPhoto), subtitle: Text(l10n.retainScanPhotoHint)),
               _section(context, l10n.settingsConnectionSection, [
@@ -452,11 +443,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       label: Text('$pendingScans'),
                       child: const Icon(Icons.chevron_right),
                     ),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const PendingScansScreen(),
-                      ),
-                    ),
+                    onTap: () => pushAppScreen(context, const PendingScansScreen()),
                   ),
               ]),
               _section(context, l10n.settingsManageSection, [
@@ -466,9 +453,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(l10n.locationsTitle),
                   subtitle: Text(l10n.locationsSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const LocationsScreen()),
-                  ),
+                  onTap: () => pushAppScreen(context, const LocationsScreen()),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -476,9 +461,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(l10n.productsTitle),
                   subtitle: Text(l10n.productsSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const ProductsScreen()),
-                  ),
+                  onTap: () => pushAppScreen(context, const ProductsScreen()),
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -486,9 +469,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: Text(l10n.categoriesTitle),
                   subtitle: Text(l10n.categoriesSubtitle),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const CategoriesScreen()),
-                  ),
+                  onTap: () => pushAppScreen(context, const CategoriesScreen()),
                 ),
               ]),
               _section(context, l10n.settingsDataSection, [

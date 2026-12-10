@@ -166,6 +166,7 @@ class StockItem {
   // entry's cost was never recorded.
   final double? price;
   final String productName;
+  final String? productImageUrl;
   final String? productBarcode;
   final String? category;
   final double? lowStockThreshold;
@@ -197,6 +198,7 @@ class StockItem {
     this.openedAt,
     this.price,
     this.productBarcode,
+    this.productImageUrl,
     this.category,
     this.lowStockThreshold,
     this.locationName,
@@ -224,6 +226,7 @@ class StockItem {
         price: (json['price'] as num?)?.toDouble(),
         productName: json['product_name'],
         productBarcode: json['product_barcode'],
+        productImageUrl: json['product_image_url'],
         category: json['product_category'],
         lowStockThreshold: (json['product_low_stock_threshold'] as num?)?.toDouble(),
         locationName: json['location_name'],

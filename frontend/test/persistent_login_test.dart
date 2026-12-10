@@ -30,6 +30,18 @@ Future<SettingsProvider> configured() async {
 }
 
 void main() {
+  test('verified same-account resume preserves draft epoch; account and role changes invalidate',() async {
+    SharedPreferences.setMockInitialValues({});final settings=await configured();
+    var user={'id':1,'account_id':'immutable-account','username':'admin','is_admin':true};
+    final api=ApiClient(settings,client:MockClient((request)async=>http.Response(jsonEncode({'user':user,'csrf_token':'csrf'}),200)));
+    await api.loadSession();final epoch=api.identityVersion;
+    await api.loadSession();expect(api.identityVersion,epoch);expect(api.sessionChecked,isTrue);
+    user={...user,'is_admin':false};await api.loadSession();expect(api.identityVersion,greaterThan(epoch));
+    final roleEpoch=api.identityVersion;
+    user={...user,'account_id':'replacement-account'};await api.loadSession();expect(api.identityVersion,greaterThan(roleEpoch));
+    api.dispose();
+  });
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(

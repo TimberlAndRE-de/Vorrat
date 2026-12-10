@@ -123,7 +123,7 @@ void main() {
       await api.login('admin', 'long-password-for-test');
       await api.createLocation('Pantry');
       await api.importStockCsv('name,amount\nRice,1');
-      await api.uploadBatchPhoto(1, bytes: [1, 2], filename: 'photo.png');
+      await api.uploadBatchPhoto(1, bytes: [137,80,78,71,13,10,26,10], filename: 'photo.png');
       await api.loadImage('/uploads/photo.png');
       await api.download(api.exportStockCsvUrl());
       for (final request in requests.skip(1)) {

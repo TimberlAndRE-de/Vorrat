@@ -746,5 +746,19 @@
   "numberInvalid": "Enter a finite number in the allowed range. Use a decimal comma or point, without grouping separators.",
   "dateKindField": "Printed date kind",
   "noPrintedDate": "No printed date",
-  "numberAmbiguous": "Ambiguous separator. Grouping is not supported. For three fractional digits, add a trailing zero (for example 1.2340)."
+  "numberAmbiguous": "Ambiguous separator. Grouping is not supported. For three fractional digits, add a trailing zero (for example 1.2340).",
+  "fastExpiryDate": "Expiry date (type or paste)",
+  "fastDateYearPolicy": "Short years mean 2000–2099. Use four digits for older years.",
+  "fastDateInvalid": "Enter a complete, valid date.",
+  "fastDateAmbiguous": "Ambiguous date. Use dots or YYYY-MM-DD.",
+  "clearDateTooltip": "Clear expiry date",
+  "ocrOnlyHint": "Used for OCR only. Your photo is not saved automatically.",
+  "attachOcrPhoto": "Attach this photo to the saved batch",
+  "ocrUnsupported": "Unsupported or invalid image. Use JPEG, PNG or WebP; convert HEIC/HEIF first.",
+  "ocrRetryHint": "You can retry or enter the date manually. Your form has been kept.",
+  "unsavedTitle": "Discard unsaved changes?",
+  "discardChanges": "Discard changes",
+  "keepEditing": "Keep editing",
+  "batchPhotosAction": "Batch photos",
+  "ocrAttachmentReview": "After saving, review and confirm the attachment on the batch photos screen."
 }

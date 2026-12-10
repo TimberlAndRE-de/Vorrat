@@ -1,3 +1,7 @@
+import '../navigation.dart';
+import '../widgets/product_thumbnail.dart';
+import '../widgets/add_batch_sheet.dart';
+import 'batch_photos_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -237,9 +241,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
           ? null
           : FloatingActionButton(
               tooltip: l10n.addProductManuallyTooltip,
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ProductDetailScreen()),
-              ),
+              onPressed: () => pushAppScreen(context, const ProductDetailScreen()),
               child: const Icon(Icons.add),
             ),
     );
@@ -309,9 +311,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
                 Text(l10n.serverUrlNotSetMessage, style: TextStyle(color: colors.onPrimaryContainer)),
                 const SizedBox(height: 8),
                 FilledButton(
-                  onPressed: () => Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                  onPressed: () => pushAppScreen(context, const SettingsScreen()),
                   child: Text(l10n.goToSettingsButton),
                 ),
               ],
@@ -465,9 +465,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
         IconButton(
           icon: const Icon(Icons.history),
           tooltip: l10n.consumptionHistoryTitle,
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const ConsumptionHistoryScreen()),
-          ),
+          onPressed: () => pushAppScreen(context, const ConsumptionHistoryScreen()),
         ),
         PopupMenuButton<StockSort>(
           icon: const Icon(Icons.sort),
@@ -544,9 +542,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
               icon: Icons.kitchen_outlined,
               message: l10n.noStockYet,
               actionLabel: l10n.addProductManuallyTooltip,
-              onAction: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ProductDetailScreen()),
-              ),
+              onAction: () => pushAppScreen(context, const ProductDetailScreen()),
             ),
           ),
         ],
@@ -615,7 +611,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
   Widget _buildGroupTile(BuildContext context, ProductGroup group) {
     final l10n = AppLocalizations.of(context)!;
     return ListTile(
-      leading: statusDot(context, group.status),
+      leading: ProductThumbnail(group.imageUrl),
       title: Text(group.productName),
       subtitle: Text([
         if (group.locationNames.isNotEmpty) group.locationNames.join(', '),
@@ -634,11 +630,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
           const Icon(Icons.chevron_right),
         ],
       ),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => ProductBatchesScreen(productId: group.productId, productName: group.productName),
-        ),
-      ),
+      onTap: () => pushAppScreen(context, ProductBatchesScreen(productId: group.productId, productName: group.productName)),
     );
   }
 
@@ -677,14 +669,24 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     }
     return StockItemActions(
       key: ValueKey(item.id),
-      leading: statusDot(context, item.status),
-      title: Text(item.productName),
+      leading: ProductThumbnail(item.productImageUrl),
+      title: InkWell(onTap:()=>pushAppScreen(context, ProductBatchesScreen(productId:item.productId,productName:item.productName)),child:Text(item.productName)),
       subtitle: _itemSubtitle(context, item),
       amount: item.amount,
       productName: item.productName,
       canOpen: item.openedAt == null,
       dismissibleKey: item.id,
       emphasizeStatus: emphasize ? item.status : null,
+      directActions:true,
+      onEdit:() async {
+        final api=context.read<ApiClient>();
+        try{final product=await api.getProduct(item.productId);
+          if(!context.mounted)return;
+          if(product.productUuid!=item.productUuid)throw StateError('Product lifetime changed');
+          await AddBatchSheet.show(context,product,entry:item);
+        }catch(error){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(apiFailureReason(error,AppLocalizations.of(context)!))));}
+      },
+      onPhotos:()=>pushAppScreen(context, BatchPhotosScreen(stockId:item.id,productId:item.productId,batchUuid:item.batchUuid,productUuid:item.productUuid)),
       onOpen: () => stock.markOpened(item.id,expected:item),
       onConsume: (amount, reason) => _consume(context, stock, item, amount, reason),
       onDelete: () => _confirmDelete(context, stock, item, item.productName),

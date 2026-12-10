@@ -1,3 +1,4 @@
+import 'navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -127,12 +128,12 @@ class VorratApp extends StatelessWidget {
           final origin = ['https', 'http'].contains(server.scheme)
               ? server.origin
               : 'unconfigured';
-          final identity = client.sessionChecked && client.currentUser != null
+          final identity = client.currentUser != null
               ? '$origin:${client.currentUser!['account_id'] ?? '${client.currentUser!['id']}:${client.currentUser!['username']}'}'
               : null;
           scanQueue.selectIdentity(identity);
           scanHistory.selectIdentity(identity);
-          return MaterialApp(
+          return NavigationApplication(
             key: ValueKey(context.watch<ApiClient>().identityVersion),
             title: 'Vorrat',
             localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -191,7 +192,7 @@ class VorratApp extends StatelessWidget {
                 ),
               );
             },
-            home: const AuthenticationGate(),
+
           );
         },
       ),
@@ -375,6 +376,9 @@ class _HomeShellState extends State<HomeShell> {
     final scanEnabled = context.watch<SettingsProvider>().scanEnabled;
 
     final allTabs = _allTabs(context);
+    final navigation=context.watch<AppNavigation?>();
+    final routeTab=navigation?.tab;
+    if(routeTab!=null)_selected=_AppTab.values.where((t)=>t.name==routeTab).firstOrNull??_AppTab.stock;
     final tabs = scanEnabled
         ? allTabs
         : allTabs.where((t) => t.id != _AppTab.scan).toList();
@@ -396,7 +400,7 @@ class _HomeShellState extends State<HomeShell> {
       body: content,
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
-        onDestinationSelected: (i) => setState(() => _selected = tabs[i].id),
+        onDestinationSelected: (i) {if(navigation!=null){navigation.selectTab(tabs[i].id.name);}else{setState(() => _selected = tabs[i].id);}},
         destinations: [
           for (final t in tabs)
             NavigationDestination(icon: iconFor(t), label: t.label),
@@ -404,4 +408,21 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
+}
+
+class NavigationApplication extends StatefulWidget {
+  final ThemeData? theme,darkTheme;final ThemeMode? themeMode;final Locale? locale;
+  final Iterable<Locale> supportedLocales;final Iterable<LocalizationsDelegate<dynamic>>? localizationsDelegates;
+  final String title;final bool debugShowCheckedModeBanner;final TransitionBuilder? builder;
+  const NavigationApplication({super.key,this.theme,this.darkTheme,this.themeMode,this.locale,required this.supportedLocales,this.localizationsDelegates,this.title='',this.debugShowCheckedModeBanner=false,this.builder});
+  @override State<NavigationApplication> createState()=>_NavigationApplicationState();
+}
+class _NavigationApplicationState extends State<NavigationApplication>{
+  final router=AppNavigation();
+  final information=PlatformRouteInformationProvider(initialRouteInformation:RouteInformation(uri:AppNavigation.initialLocation()));
+  @override void dispose(){router.dispose();information.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>ChangeNotifierProvider.value(value:router,child:MaterialApp.router(
+    routeInformationProvider:information,routerDelegate:router,routeInformationParser:const AppRouteParser(),theme:widget.theme,darkTheme:widget.darkTheme,
+    themeMode:widget.themeMode,locale:widget.locale,supportedLocales:widget.supportedLocales,localizationsDelegates:widget.localizationsDelegates,
+    title:widget.title,debugShowCheckedModeBanner:widget.debugShowCheckedModeBanner,builder:widget.builder));
 }
