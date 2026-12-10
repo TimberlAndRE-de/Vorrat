@@ -137,4 +137,4 @@ def test_destination_replaced_during_image_staging_is_revalidated(client,tmp_pat
             result=task.result(5)
         assert result.status_code==409 and result.json()['detail']=='object_lifetime_changed',result.text
         assert client.get('/api/products').json()==[p]
-        assert not list((tmp_path/'uploads').glob('product-*'))
+        assert not list(products.UPLOADS_DIR.iterdir())
