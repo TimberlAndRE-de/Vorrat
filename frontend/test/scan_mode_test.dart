@@ -352,6 +352,7 @@ void main() {
         'product_id': 1,
         'product_uuid':null,'product_revision':1,
         'location_id': null,
+        'location_uuid': null,
         'amount': 1.0,
         'best_before_date': null,
         'price': null,

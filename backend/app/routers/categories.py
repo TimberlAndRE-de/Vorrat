@@ -1,3 +1,5 @@
+from app import preconditions
+
 from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -15,7 +17,7 @@ router = named_crud_router(
 
 @router.delete("/{category_id}", status_code=204)
 def delete_category(category_id: int, db: Session = Depends(get_db)):
-    category = db.get(Category, category_id)
+    category = preconditions.require_lifetime(db, 'category', category_id)
     if not category:
         raise HTTPException(404, "Category not found")
     # Unlike Location, deleting a category doesn't block on products still

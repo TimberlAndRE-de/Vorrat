@@ -111,7 +111,7 @@ def client(db_engine, tmp_path, monkeypatch) -> Iterator[TestClient]:
             # this test-only adapter; there is no server-side bypass.
             import json,re
             from urllib.parse import urlsplit
-            from app.models import Product,StockEntry,ShoppingListItem,ConsumptionLog
+            from app.models import Product,StockEntry,ShoppingListItem,ConsumptionLog,Location,Category
             original_request=test_client.request
             test_client.auto_preconditions=True
             def pinned_request(method,url,**kwargs):
@@ -130,12 +130,23 @@ def client(db_engine, tmp_path, monkeypatch) -> Iterator[TestClient]:
                                 assertions[kind+':'+match[1]]=[getattr(row,field),row.revision] if row else ['missing',1]
                                 if kind=='stock' and '/photos' in path and 'X-Vorrat-Batch' not in headers and row:
                                     headers['X-Vorrat-Batch']=row.batch_uuid
+                        for kind, model, attribute in [('location',Location,'location_uuid'),('category',Category,'category_uuid')]:
+                            match=re.fullmatch('/api/'+kind[:-1]+'ies/(\\d+)' if kind=='category' else r'/api/locations/(\d+)',path)
+                            if match:
+                                row=snapshot.get(model,int(match[1]))
+                                assertions[kind+':'+match[1]]=getattr(row,attribute) if row else 'missing'
                         if path=='/api/shopping-list/done':
                             for row in snapshot.query(ShoppingListItem).filter(ShoppingListItem.done.is_(True)):
                                 assertions['shopping:'+str(row.id)]=[row.item_uuid,row.revision]
                         body=kwargs.get('json')
                         if isinstance(body,dict):
                             body=dict(body);kwargs['json']=body
+                            references=body.get('updates') if path.endswith('/expiry-confirmation') else body
+                            if isinstance(references,dict):
+                                for field,kind,model,attribute in [('location_id','location',Location,'location_uuid'),('default_location_id','location',Location,'location_uuid'),('category_id','category',Category,'category_uuid')]:
+                                    if references.get(field) is not None:
+                                        row=snapshot.get(model,references[field])
+                                        assertions[kind+':'+str(references[field])]=getattr(row,attribute) if row else 'missing'
                             if path in {'/api/stock','/api/shopping-list'} or (path.startswith('/api/shopping-list/') and body.get('product_id') is not None):
                                 product=snapshot.get(Product,body.get('product_id',-1))
                                 body.setdefault('product_uuid',product.product_uuid if product else 'missing')

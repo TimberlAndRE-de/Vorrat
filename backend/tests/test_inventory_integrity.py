@@ -30,7 +30,7 @@ def test_recycled_stock_identity_never_targets_replacement(client,action):
     elif action=='delete':r=client.delete(f"/api/stock/{old['id']}",headers=pin('stock',old))
     else:
         location=client.post('/api/locations',json={'name':'Cellar'}).json()
-        r=client.post('/api/stock/'+action,json={'entry_ids':[old['id']],'targets':{str(old['id']):[old['batch_uuid'],old['revision']]},'location_id':location['id']})
+        r=client.post('/api/stock/'+action,json={'entry_ids':[old['id']],'targets':{str(old['id']):[old['batch_uuid'],old['revision']]},'location_id':location['id']},headers={'X-Vorrat-Objects':json.dumps({f"location:{location['id']}":location['location_uuid']})})
     assert r.status_code==409,r.text
     assert client.get('/api/stock').json()[0]['amount']==7
 
@@ -134,10 +134,10 @@ def test_shopping_identity_and_parent_are_explicit(client):
 def test_undo_rejects_recycled_location_identity(client):
     p,row=seed(client)
     location=client.post('/api/locations',json={'name':'Old shelf'}).json()
-    r=client.patch(f"/api/stock/{row['id']}",json={'location_id':location['id']},headers=pin('stock',row));assert r.status_code==200
+    r=client.patch(f"/api/stock/{row['id']}",json={'location_id':location['id']},headers={'X-Vorrat-Objects':json.dumps({f"stock:{row['id']}":[row['batch_uuid'],row['revision']],f"location:{location['id']}":location['location_uuid']})});assert r.status_code==200
     current=client.get('/api/stock').json()[0]
     used=client.post(f"/api/stock/{row['id']}/consume",json={'amount':4},headers=pin('stock',current)).json()
-    assert client.delete(f"/api/locations/{location['id']}").status_code==204
+    assert client.delete(f"/api/locations/{location['id']}",headers={'X-Vorrat-Objects':json.dumps({f"location:{location['id']}":location['location_uuid']})}).status_code==204
     replacement=client.post('/api/locations',json={'name':'Unrelated shelf'}).json()
     assert replacement['id']==location['id']
     r=client.post(f"/api/stock/undo/{used['consumption_log_id']}",headers={'X-Vorrat-Operation':used['operation_uuid']})

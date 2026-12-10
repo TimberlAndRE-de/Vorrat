@@ -827,7 +827,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     final locationId = await _promptMoveLocation(context);
     if (locationId == null || !context.mounted) return;
     try {
-      final count = await stock.bulkMove(ids, locationId,expected:selected);
+      final count = await stock.bulkMove(ids, locationId.id,expected:selected,locationUuid:locationId.locationUuid);
       if (!context.mounted) return;
       _exitSelectionMode();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.bulkMovedCount(count))));
@@ -842,18 +842,19 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
   // AddBatchSheet uses for a single new batch's location, just wrapped in a
   // dialog instead of a bottom sheet since there's no other field to show
   // alongside it. Reuses _locations, already loaded for the filter row.
-  Future<int?> _promptMoveLocation(BuildContext context) {
+  Future<Location?> _promptMoveLocation(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    int? selected = _locations.isNotEmpty ? _locations.first.id : null;
-    return showDialog<int>(
+    final locations=List<Location>.of(_locations);
+    Location? selected = locations.firstOrNull;
+    return showDialog<Location>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(l10n.moveToLocationTitle),
-          content: DropdownButtonFormField<int>(
+          content: DropdownButtonFormField<Location>(
             initialValue: selected,
             decoration: InputDecoration(labelText: l10n.locationLabel),
-            items: [for (final l in _locations) DropdownMenuItem(value: l.id, child: Text(l.name))],
+            items: [for (final l in locations) DropdownMenuItem(value: l, child: Text(l.name))],
             onChanged: (value) => setDialogState(() => selected = value),
           ),
           actions: [

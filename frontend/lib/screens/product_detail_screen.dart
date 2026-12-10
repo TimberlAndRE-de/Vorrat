@@ -33,10 +33,12 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   late final TextEditingController _nameController;
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   int? _categoryId;
+  String? _categoryUuid;
   late final TextEditingController _amountController;
   late String _quantityUnit;
   List<Location> _locations = [];
   int? _selectedLocationId;
+  String? _selectedLocationUuid;
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
@@ -67,6 +69,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     );
     _quantityUnit = widget.existingProduct?.quantityUnit ?? widget.prefill?.quantityUnit ?? 'pcs';
     _selectedLocationId = widget.existingProduct?.defaultLocationId;
+    _selectedLocationUuid = widget.existingProduct?.defaultLocationUuid;
     final defaultDays = widget.existingProduct?.defaultBestBeforeDays;
     if (defaultDays != null && !_doesNotSpoil) {
       _bestBeforeDate = DateTime.now().add(Duration(days: defaultDays));
@@ -101,6 +104,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       setState(() {
         _locations = [..._locations, location];
         _selectedLocationId = location.id;
+        _selectedLocationUuid = location.locationUuid;
       });
     } catch (e) {
       if (mounted) {
@@ -214,6 +218,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             'name': _nameController.text,
             'image_url': widget.prefill?.imageUrl,
             'category_id': await _resolveCategoryId(),
+            'category_uuid': _categoryUuid,
             'quantity_unit': _quantityUnit.isEmpty ? 'pcs' : _quantityUnit,
           });
           productId = created.id;intentProduct=created;
@@ -222,6 +227,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       final values = {
         'product_id': productId,'product_uuid':intentProduct.productUuid,'product_revision':intentProduct.revision,
         'location_id': _selectedLocationId,
+        'location_uuid': _selectedLocationUuid,
         'amount': amount,
         'best_before_date': _doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
         if(_assisted!=null) 'expiry_kind':_assisted!.kind,
@@ -293,7 +299,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     load: (api) => api.listCategories(),
                     create: (api, name) => api.createCategory(name),
                     errorMessage: (e) => l10n.couldNotAddCategory('$e'),
-                    onChanged: (category) => setState(() => _categoryId = category?.id),
+                    onChanged: (category) => setState(() { _categoryId = category?.id; _categoryUuid = category?.categoryUuid; }),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -308,7 +314,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         items: _locations
                             .map((l) => DropdownMenuItem(value: l.id, child: Text(l.name)))
                             .toList(),
-                        onChanged: (value) => setState(() => _selectedLocationId = value),
+                        onChanged: (value) => setState(() { _selectedLocationId = value; _selectedLocationUuid = _locations.where((l)=>l.id==value).firstOrNull?.locationUuid; }),
                       ),
                     ),
                     IconButton(

@@ -153,10 +153,8 @@ def _validate_product_references(db: Session, category_id: int | None, default_l
     bad FK should come back as a clean 404, not fall through to SQLite and
     surface as a raw 500 (SQLite's own FK enforcement, turned on in db.py,
     would otherwise be the only thing catching this)."""
-    if category_id is not None and not db.get(Category, category_id):
-        raise HTTPException(404, "Category not found")
-    if default_location_id is not None and not db.get(Location, default_location_id):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'category', category_id)
+    preconditions.require_lifetime(db, 'location', default_location_id)
 
 
 def _barcode_in_use(db: Session, code: str, exclude_product_id: int | None = None) -> bool:

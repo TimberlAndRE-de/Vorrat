@@ -67,6 +67,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   late final TextEditingController _priceController;
   List<Location> _locations = [];
   int? _selectedLocationId;
+  String? _selectedLocationUuid;
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
@@ -83,7 +84,8 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
       text: formatAmount(entry?.amount ?? widget.initialAmount ?? 1),
     );
     _priceController = TextEditingController(text: entry?.price == null ? '' : '${entry!.price}');
-    _selectedLocationId = entry?.locationId ?? widget.product.defaultLocationId;
+    _selectedLocationId = entry != null ? entry.locationId : widget.product.defaultLocationId;
+    _selectedLocationUuid = entry != null ? entry.locationUuid : widget.product.defaultLocationUuid;
     if (entry != null) {
       _bestBeforeDate = entry.bestBeforeDate;
     } else {
@@ -154,6 +156,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
     try {
       final payload = {
         'location_id': _selectedLocationId,
+        'location_uuid': _selectedLocationUuid,
         'amount': amount,
         'best_before_date':
             widget.product.doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
@@ -284,7 +287,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
                         ChoiceChip(
                           label: Text(location.name),
                           selected: _selectedLocationId == location.id,
-                          onSelected: (_) => setState(() => _selectedLocationId = location.id),
+                          onSelected: (_) => setState(() { _selectedLocationId = location.id; _selectedLocationUuid = location.locationUuid; }),
                         ),
                     ],
                   ),

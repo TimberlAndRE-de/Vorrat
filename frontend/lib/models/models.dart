@@ -4,6 +4,7 @@
 abstract class NamedEntity {
   int get id;
   String get name;
+  String? get lifetimeUuid;
 }
 
 class Location implements NamedEntity {
@@ -12,10 +13,13 @@ class Location implements NamedEntity {
   @override
   final String name;
 
-  Location({required this.id, required this.name});
+  final String? locationUuid;
+  @override
+  String? get lifetimeUuid => locationUuid;
+  Location({required this.id, required this.name, this.locationUuid});
 
   factory Location.fromJson(Map<String, dynamic> json) =>
-      Location(id: json['id'], name: json['name']);
+      Location(id: json['id'], name: json['name'], locationUuid: json['location_uuid']);
 }
 
 class Category implements NamedEntity {
@@ -24,10 +28,13 @@ class Category implements NamedEntity {
   @override
   final String name;
 
-  Category({required this.id, required this.name});
+  final String? categoryUuid;
+  @override
+  String? get lifetimeUuid => categoryUuid;
+  Category({required this.id, required this.name, this.categoryUuid});
 
   factory Category.fromJson(Map<String, dynamic> json) =>
-      Category(id: json['id'], name: json['name']);
+      Category(id: json['id'], name: json['name'], categoryUuid: json['category_uuid']);
 }
 
 class Product {
@@ -42,9 +49,11 @@ class Product {
   final String name;
   final String? imageUrl;
   final int? categoryId;
+  final String? categoryUuid;
   final String? categoryName;
   final String quantityUnit;
   final int? defaultLocationId;
+  final String? defaultLocationUuid;
   final int? defaultBestBeforeDays;
   final int? defaultOpenShelfLifeDays;
   final double? lowStockThreshold;
@@ -71,9 +80,11 @@ class Product {
     this.extraBarcodes = const [],
     this.imageUrl,
     this.categoryId,
+    this.categoryUuid,
     this.categoryName,
     this.quantityUnit = 'pcs',
     this.defaultLocationId,
+    this.defaultLocationUuid,
     this.defaultBestBeforeDays,
     this.defaultOpenShelfLifeDays,
     this.lowStockThreshold,
@@ -92,9 +103,11 @@ class Product {
         name: json['name'],
         imageUrl: json['image_url'],
         categoryId: json['category_id'],
+        categoryUuid: json['category_uuid'],
         categoryName: json['category_name'],
         quantityUnit: json['quantity_unit'] ?? 'pcs',
         defaultLocationId: json['default_location_id'],
+        defaultLocationUuid: json['default_location_uuid'],
         defaultBestBeforeDays: json['default_best_before_days'],
         defaultOpenShelfLifeDays: json['default_open_shelf_life_days'],
         lowStockThreshold: (json['low_stock_threshold'] as num?)?.toDouble(),
@@ -143,6 +156,7 @@ class StockItem {
   final String expiryKind;
   final int productId;
   final int? locationId;
+  final String? locationUuid;
   final double amount;
   final DateTime? bestBeforeDate;
   final DateTime? purchasedDate;
@@ -177,6 +191,7 @@ class StockItem {
     required this.productName,
     required this.status,
     this.locationId,
+    this.locationUuid,
     this.bestBeforeDate,
     this.purchasedDate,
     this.openedAt,
@@ -197,6 +212,7 @@ class StockItem {
         expiryKind: json['expiry_kind'] ?? 'best_before',
         productId: json['product_id'],
         locationId: json['location_id'],
+        locationUuid: json['location_uuid'],
         amount: (json['amount'] as num).toDouble(),
         bestBeforeDate: json['best_before_date'] != null
             ? DateTime.parse(json['best_before_date'])
@@ -232,6 +248,7 @@ class ShoppingListItem {
   // Only ever set on a free-text item (product-linked items inherit their
   // category from the product instead, see categoryName) -- #122.
   final int? categoryId;
+  final String? categoryUuid;
   // Effective/display category: the item's own for a free-text item, falling
   // back to the linked product's category otherwise. Matches the backend's
   // ShoppingListItem.category_name property.
@@ -251,6 +268,7 @@ class ShoppingListItem {
     this.productId,
     this.unit,
     this.categoryId,
+    this.categoryUuid,
     this.categoryName,
   });
 
@@ -266,6 +284,7 @@ class ShoppingListItem {
         unit: json['unit'],
         done: json['done'],
         categoryId: json['category_id'],
+        categoryUuid: json['category_uuid'],
         categoryName: json['category_name'],
         createdAt: DateTime.parse(json['created_at']),
       );

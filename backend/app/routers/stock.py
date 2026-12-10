@@ -430,8 +430,7 @@ def add_stock(payload: StockEntryCreate, db: Session = Depends(get_db)):
     preconditions.require(db,'product',payload.product_id,[payload.product_uuid,payload.product_revision])
     if not db.get(Product, payload.product_id):
         raise HTTPException(404, "Product not found")
-    if payload.location_id is not None and not db.get(Location, payload.location_id):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'location', payload.location_id)
     entry = StockEntry(**payload.model_dump(exclude={'product_uuid','product_revision'}))
     db.add(entry)
     db.flush()
@@ -594,8 +593,7 @@ def bulk_delete_stock(payload: BulkStockEntryIds, db: Session = Depends(get_db))
 
 @router.post("/bulk/move", response_model=BulkStockMoveResult)
 def bulk_move_stock(payload: BulkStockMove, db: Session = Depends(get_db)):
-    if not db.get(Location, payload.location_id):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'location', payload.location_id)
     entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
         before = stock_values(db, entry)
@@ -619,8 +617,7 @@ def update_stock(entry_id: int, payload: StockEntryUpdate, db: Session = Depends
     # Mirrors add_stock's location_id validation above -- PATCH previously
     # skipped this check and let an unknown location_id fall through to a
     # raw 500 from SQLite's FK enforcement.
-    if updates.get("location_id") is not None and not db.get(Location, updates["location_id"]):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'location', updates.get('location_id'))
     for key, value in updates.items():
         setattr(entry, key, value)
     after = stock_values(db, entry)

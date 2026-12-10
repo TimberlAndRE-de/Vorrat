@@ -19,6 +19,7 @@ class FakeApiClient extends ApiClient {
   List<int>? bulkDeletedIds;
   List<int>? bulkMovedIds;
   int? bulkMovedLocationId;
+  String? bulkMovedLocationUuid;
 
   @override
   Future<List<StockItem>> listStock({
@@ -35,7 +36,7 @@ class FakeApiClient extends ApiClient {
   ];
 
   @override
-  Future<List<Location>> listLocations() async => [Location(id: 1, name: 'Pantry')];
+  Future<List<Location>> listLocations() async => [Location(id: 1, name: 'Pantry',locationUuid:'captured-pantry')];
 
   @override
   Future<List<Category>> listCategories({int? limit, int? offset}) async => [];
@@ -58,9 +59,10 @@ class FakeApiClient extends ApiClient {
   }
 
   @override
-  Future<int> bulkMoveStock(List<int> entryIds, int locationId,{dynamic expected}) async {
+  Future<int> bulkMoveStock(List<int> entryIds, int locationId,{dynamic expected,String? locationUuid}) async {
     bulkMovedIds = entryIds;
     bulkMovedLocationId = locationId;
+    bulkMovedLocationUuid = locationUuid;
     return entryIds.length;
   }
 }
@@ -185,5 +187,6 @@ void main() {
 
     expect(api.bulkMovedIds, [2]);
     expect(api.bulkMovedLocationId, 1);
+    expect(api.bulkMovedLocationUuid, 'captured-pantry');
   });
 }

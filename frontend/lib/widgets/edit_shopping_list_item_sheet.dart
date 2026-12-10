@@ -40,6 +40,7 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
   late final TextEditingController _unitController;
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   int? _categoryId;
+  String? _categoryUuid;
   bool _saving = false;
   late ShoppingListItem _expectedItem;
 
@@ -51,6 +52,7 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
     _amountController = TextEditingController(text: formatAmount(widget.item.amount));
     _unitController = TextEditingController(text: widget.item.unit ?? '');
     _categoryId = widget.item.categoryId;
+    _categoryUuid = widget.item.categoryUuid;
   }
 
   @override
@@ -82,6 +84,7 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
         'amount': amount,
         'unit': unit.isEmpty ? null : unit,
         'category_id': _categoryId,
+        'category_uuid': _categoryUuid,
       },expected:_expectedItem);
       if (!mounted) return;
       Navigator.of(context).pop(true);
@@ -143,12 +146,14 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
             NamedEntityField<Category>(
               key: _categoryFieldKey,
               initialName: widget.item.categoryName,
+              initialId: _categoryId,
+              initialUuid: _categoryUuid,
               label: l10n.categoryLabel,
               clearTooltip: l10n.clearCategoryTooltip,
               load: (api) => api.listCategories(),
               create: (api, name) => api.createCategory(name),
               errorMessage: (e) => l10n.couldNotAddCategory('$e'),
-              onChanged: (category) => setState(() => _categoryId = category?.id),
+              onChanged: (category) => setState(() { _categoryId = category?.id; _categoryUuid = category?.categoryUuid; }),
             ),
             const SizedBox(height: 16),
             Row(

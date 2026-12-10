@@ -26,10 +26,10 @@ class CategoriesScreen extends StatelessWidget {
       renameError: l10n.couldNotRenameCategory,
       deleteError: l10n.couldNotDeleteCategory,
       load: () async =>
-          (await api.listCategories()).map((c) => (id: c.id, name: c.name)).toList(),
+          (await api.listCategories()).map((c) => (id: c.id, name: c.name, uuid: c.categoryUuid)).toList(),
       create: (name) => api.createCategory(name),
-      rename: (id, name) => api.renameCategory(id, name),
-      remove: api.deleteCategory,
+      rename: (item, name) => api.renameCategory(item.id, name,categoryUuid:item.uuid),
+      remove: (item) => api.deleteCategory(item.id,categoryUuid:item.uuid),
     );
   }
 }

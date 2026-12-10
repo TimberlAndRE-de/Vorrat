@@ -22,6 +22,7 @@ class Category(Base):
     references it, no bulk-update needed."""
 
     __tablename__ = "categories"
+    category_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String, unique=True)
@@ -70,6 +71,14 @@ class Product(Base):
     # a backfilled default.
     target_stock_level: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    @property
+    def default_location_uuid(self):
+        return self.default_location.location_uuid if self.default_location else None
+
+    @property
+    def category_uuid(self):
+        return self.category.category_uuid if self.category else None
 
     default_location: Mapped[Location | None] = relationship()
     category: Mapped[Category | None] = relationship()
@@ -124,6 +133,10 @@ class AppSettings(Base):
 
 
 class StockEntry(Base):
+    @property
+    def location_uuid(self):
+        return self.location.location_uuid if self.location else None
+
     __tablename__ = "stock_entries"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -215,6 +228,10 @@ class LegacyProductImage(Base):
 
 
 class ShoppingListItem(Base):
+    @property
+    def category_uuid(self):
+        return self.category.category_uuid if self.category else None
+
     """A to-buy list, separate from stock -- product_id links back to a known
     Product (for a resolved display name/unit), but name is a free-text
     fallback/override so a one-off item ("birthday candles") doesn't need a

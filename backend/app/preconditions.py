@@ -3,7 +3,7 @@ import json
 from fastapi import HTTPException
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
-from app.models import Product, StockEntry, ShoppingListItem
+from app.models import Product, StockEntry, ShoppingListItem, Location, Category
 
 MODELS = {
     'product': (Product, 'product_uuid'),
@@ -43,6 +43,32 @@ def require(db, kind, identifier, expected=None):
         raise HTTPException(409, 'object_lifetime_changed')
     if expected[1] != row.revision:
         raise HTTPException(409, 'object_revision_changed')
+    return row
+
+
+LIFETIMES = {'location': (Location, 'location_uuid'), 'category': (Category, 'category_uuid')}
+
+
+def require_lifetime(db, kind, identifier):
+    """References assert immutable ownership, not a mutable name/revision.
+
+    Null explicitly means no reference. Existing named targets must be pinned
+    by the client that selected them, never inferred from the current row.
+    Called inside the inventory writer transaction before any mutation.
+    """
+    if identifier is None:
+        return None
+    model, attribute = LIFETIMES[kind]
+    row = db.get(model, identifier)
+    if row is None:
+        raise HTTPException(404, 'Object not found')
+    expected = db.info.get('expected_objects', {}).get(f'{kind}:{identifier}')
+    if expected is None:
+        raise HTTPException(428, 'object_precondition_required')
+    if not isinstance(expected, str) or not expected or len(expected) > 36:
+        raise HTTPException(400, 'invalid_preconditions')
+    if expected != getattr(row, attribute):
+        raise HTTPException(409, 'object_lifetime_changed')
     return row
 
 

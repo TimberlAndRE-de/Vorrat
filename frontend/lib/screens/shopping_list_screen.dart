@@ -194,6 +194,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
         amount: item.amount,
         unit: item.unit,
         categoryId: item.categoryId,
+        categoryUuid: item.categoryUuid,
       );
       if (item.done) {
         await api.updateShoppingListItem(restored.id, {'done': true},expected:restored);

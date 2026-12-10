@@ -34,6 +34,7 @@ class FakeApiClient extends ApiClient {
     double? amount,
     String? unit,
     int? categoryId,
+    String? categoryUuid,
   }) async {
     lastCreatePayload = {
       'productId': productId,

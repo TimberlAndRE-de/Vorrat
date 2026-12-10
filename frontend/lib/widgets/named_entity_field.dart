@@ -26,6 +26,7 @@ class NamedEntityField<T extends NamedEntity> extends StatefulWidget {
   /// filled in from the list this field loads anyway, so the form doesn't
   /// have to fetch the same list itself just to resolve one name.
   final int? initialId;
+  final String? initialUuid;
   final String label;
   final String clearTooltip;
   final Future<List<T>> Function(ApiClient api) load;
@@ -39,6 +40,7 @@ class NamedEntityField<T extends NamedEntity> extends StatefulWidget {
     super.key,
     this.initialName,
     this.initialId,
+    this.initialUuid,
     required this.label,
     required this.clearTooltip,
     required this.load,
@@ -54,6 +56,8 @@ class NamedEntityField<T extends NamedEntity> extends StatefulWidget {
 class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityField<T>> {
   List<T> _options = [];
   bool _loaded = false;
+  String? _initialText;
+  bool _preserveInitial = true;
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
 
@@ -61,6 +65,7 @@ class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityFiel
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialName ?? '');
+    _initialText = _controller.text;
     _focusNode = FocusNode();
     _load();
   }
@@ -83,7 +88,8 @@ class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityFiel
         // asynchronously and must never overwrite the user.
         if (widget.initialId != null && _controller.text.isEmpty) {
           _controller.text =
-              options.where((o) => o.id == widget.initialId).map((o) => o.name).firstOrNull ?? '';
+              options.where((o) => o.id == widget.initialId && o.lifetimeUuid == widget.initialUuid).map((o) => o.name).firstOrNull ?? '';
+          _initialText = _controller.text;
         }
       });
     } catch (_) {
@@ -104,6 +110,7 @@ class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityFiel
   /// without resolving it -- call [resolve] afterwards to also match/create
   /// the entity and report it via [NamedEntityField.onChanged].
   void setText(String? name) {
+    _preserveInitial = false;
     _controller.text = name ?? '';
   }
 
@@ -112,6 +119,7 @@ class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityFiel
   /// [NamedEntityField.onChanged].
   Future<T?> resolve() async {
     final trimmed = _controller.text.trim();
+    if (_preserveInitial && widget.initialId != null && _controller.text == _initialText) return null;
     if (trimmed.isEmpty) {
       // An empty [initialId] field whose list never arrived is showing blank
       // because the load failed, not because anything was cleared -- report
@@ -159,7 +167,7 @@ class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityFiel
         final query = value.text.toLowerCase();
         return _options.where((o) => o.name.toLowerCase().contains(query));
       },
-      onSelected: widget.onChanged,
+      onSelected: (value) { _preserveInitial=false; widget.onChanged(value); },
       fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
         return TextField(
           controller: controller,
@@ -172,6 +180,7 @@ class NamedEntityFieldState<T extends NamedEntity> extends State<NamedEntityFiel
                     icon: const Icon(Icons.clear),
                     tooltip: widget.clearTooltip,
                     onPressed: () {
+                      _preserveInitial=false;
                       controller.clear();
                       widget.onChanged(null);
                     },

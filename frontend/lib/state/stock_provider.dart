@@ -399,8 +399,8 @@ class StockProvider extends ChangeNotifier {
     return count;
   }
 
-  Future<int> bulkMove(List<int> ids, int locationId,{List<StockItem>? expected}) async {
-    final count = await api.bulkMoveStock(ids, locationId,expected:expected);
+  Future<int> bulkMove(List<int> ids, int locationId,{List<StockItem>? expected,String? locationUuid}) async {
+    final count = await api.bulkMoveStock(ids, locationId,expected:expected,locationUuid:locationUuid);
     await refresh();
     return count;
   }

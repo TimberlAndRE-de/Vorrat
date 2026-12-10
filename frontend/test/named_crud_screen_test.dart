@@ -25,14 +25,14 @@ class FakeApiClient extends ApiClient {
   @override
   Future<List<Location>> listLocations() async {
     calls.add('listLocations');
-    return [Location(id: 1, name: 'Fridge')];
+    return [Location(id: 1, name: 'Fridge',locationUuid:'captured-fridge')];
   }
 
   @override
-  Future<void> deleteCategory(int id) async => calls.add('deleteCategory:$id');
+  Future<void> deleteCategory(int id,{String? categoryUuid}) async => calls.add('deleteCategory:$id');
 
   @override
-  Future<void> deleteLocation(int id) async => calls.add('deleteLocation:$id');
+  Future<void> deleteLocation(int id,{String? locationUuid}) async => calls.add('deleteLocation:$id:$locationUuid');
 }
 
 Widget _wrap(FakeApiClient api, Widget child) {
@@ -79,7 +79,7 @@ void main() {
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
 
-    expect(api.calls, contains('deleteLocation:1'));
+    expect(api.calls, contains('deleteLocation:1:captured-fridge'));
     expect(api.calls.any((c) => c.startsWith('deleteCategory')), isFalse);
   });
 }

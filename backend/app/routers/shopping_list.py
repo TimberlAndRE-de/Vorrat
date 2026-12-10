@@ -42,6 +42,7 @@ def _to_read(item: ShoppingListItem) -> ShoppingListItemRead:
         done=item.done,
         category_id=item.category_id,
         category_name=item.category_name,
+        category_uuid=item.category_uuid,
         created_at=item.created_at,
     )
 
@@ -65,8 +66,7 @@ def list_shopping_list(db: Session = Depends(get_db)):
 def create_shopping_list_item(payload: ShoppingListItemCreate, db: Session = Depends(get_db)):
     if payload.product_id is not None:
         preconditions.require(db,'product',payload.product_id,[payload.product_uuid,payload.product_revision])
-    if payload.category_id is not None and not db.get(Category, payload.category_id):
-        raise HTTPException(404, "Category not found")
+    preconditions.require_lifetime(db, 'category', payload.category_id)
     item = ShoppingListItem(**payload.model_dump(exclude={'product_uuid','product_revision'}))
     db.add(item)
     db.flush()
@@ -145,8 +145,7 @@ def update_shopping_list_item(
     if "product_id" in data and data["product_id"] is not None:
         preconditions.require(db,'product',data['product_id'],[payload.product_uuid,payload.product_revision])
     if "category_id" in data and data["category_id"] is not None:
-        if not db.get(Category, data["category_id"]):
-            raise HTTPException(404, "Category not found")
+        preconditions.require_lifetime(db, 'category', data['category_id'])
     # Validate the *merged* result (existing row + incoming fields) before
     # touching the session -- a PATCH that only sets product_id to null (with
     # name already null/blank) must not be allowed to drop both identities,

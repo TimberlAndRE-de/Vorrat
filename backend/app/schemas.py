@@ -29,6 +29,14 @@ class NamedRead(BaseModel):
     created_at: datetime
 
 
+class LocationRead(NamedRead):
+    location_uuid: str
+
+
+class CategoryRead(NamedRead):
+    category_uuid: str
+
+
 class ProductCreate(BaseModel):
     barcode: str | None = None
     name: str = Field(min_length=1)
@@ -79,8 +87,10 @@ class ProductRead(BaseModel):
     image_url: str | None
     category_id: int | None
     category_name: str | None
+    category_uuid: str | None
     quantity_unit: str
     default_location_id: int | None
+    default_location_uuid: str | None
     default_best_before_days: int | None
     default_open_shelf_life_days: int | None
     low_stock_threshold: float | None
@@ -143,6 +153,7 @@ class StockEntryRead(BaseModel):
     product_uuid: str
     product_id: int
     location_id: int | None
+    location_uuid: str | None
     amount: float
     best_before_date: date | None
     expiry_kind: str
@@ -342,4 +353,5 @@ class ShoppingListItemRead(BaseModel):
     done: bool
     category_id: int | None
     category_name: str | None
+    category_uuid: str | None
     created_at: datetime
