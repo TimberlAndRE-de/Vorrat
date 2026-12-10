@@ -1,3 +1,4 @@
+import '../navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../api/client.dart';
@@ -254,7 +255,7 @@ class _AccountScreenState extends State<AccountScreen> {
           ),
           if (user?['is_admin'] == true) ...[
         ListTile(title: Text(l10n.integrationTokens), leading: const Icon(Icons.key),
-          onTap: _busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const IntegrationTokensScreen()))),
+          onTap: _busy ? null : () => pushAppScreen(context, const IntegrationTokensScreen())),
             const Divider(),
             Text(l10n.authUsers, style: Theme.of(context).textTheme.titleLarge),
             FilledButton(

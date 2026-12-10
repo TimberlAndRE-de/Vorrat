@@ -1,3 +1,7 @@
+import '../widgets/unsaved_changes.dart';
+import '../navigation.dart';
+import '../util/upload_image.dart';
+import '../widgets/expiry_date_field.dart';
 import '../util/numeric_input.dart';
 import '../widgets/private_image.dart';
 import 'dart:typed_data';
@@ -40,10 +44,13 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   int? _selectedLocationId;
   String? _selectedLocationUuid;
   DateTime? _bestBeforeDate;
+  final _dateFieldKey=GlobalKey<ExpiryDateFieldState>();
   bool _loadingLocations = true;
   bool _saving = false;
+  bool _dirty=false;
   bool _showNumberErrors=false;
   DateSelection? _assisted;
+  PendingBatchPhoto? _ocrPhoto;
   String _dateKind='best_before';
 
   String? get _imageUrl => widget.existingProduct?.imageUrl ?? widget.prefill?.imageUrl;
@@ -76,6 +83,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     if (defaultDays != null && !_doesNotSpoil) {
       _bestBeforeDate = DateTime.now().add(Duration(days: defaultDays));
     }
+    for(final controller in [_nameController,_amountController]){controller.addListener((){if(mounted)setState(()=>_dirty=true);});}
     _loadLocations();
   }
 
@@ -124,7 +132,8 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
       firstDate: DateTime(1,1,1),
       lastDate: DateTime(9999,12,31),
     );
-    if (picked != null) setState(() { _assisted=null; _bestBeforeDate = picked; });
+    if (picked != null) _dateFieldKey.currentState?.setDate(picked);
+    if (picked != null) setState(() { _dirty=true;_assisted=null; _bestBeforeDate = picked; });
   }
 
   /// Product.name has no uniqueness constraint at all, and the barcode
@@ -189,6 +198,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   }
 
   Future<void> _save() async {
+    if(!(_dateFieldKey.currentState?.validate() ?? true))return;
     if(_saving)return;
     final numberL10n=AppLocalizations.of(context)!;
     setState(()=>_showNumberErrors=true);
@@ -239,14 +249,19 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         'best_before_date': _doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
         'expiry_kind':_assisted?.kind ?? _dateKind,
       };
-      final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
-      if (widget.scanFrame == null) await api.addStock(values);
-      if (mounted && widget.scanFrame != null) {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: batch!['id'] as int, productId: productId, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, scanFrame: widget.scanFrame)));
+      final batch = widget.scanFrame == null && _ocrPhoto==null ? null : await api.addStockWithId(values);
+      if (widget.scanFrame == null && _ocrPhoto==null) await api.addStock(values);
+
+      _dirty=false;
+      if (mounted && (widget.scanFrame != null || _ocrPhoto!=null)) {
+        await pushAppScreen(context, BatchPhotosScreen(stockId: batch!['id'] as int, productId: productId, batchUuid: batch['batch_uuid'] as String, productUuid: batch['product_uuid'] as String, initialPurpose:_ocrPhoto==null?'scan':'expiry',scanFrame: _ocrPhoto==null?widget.scanFrame:Uint8List.fromList(_ocrPhoto!.bytes)));
       }
       if (!mounted) return;
       await context.read<StockProvider>().refresh();
       if (!mounted) return;
+      setState(()=>_dirty=false);
+      await WidgetsBinding.instance.endOfFrame;
+      if(!mounted)return;
       Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
@@ -263,7 +278,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return Scaffold(
+    return UnsavedChanges(isDirty:()=>_dirty,child:Scaffold(
       appBar: AppBar(title: Text(l10n.addToStockTitle)),
       body: _loadingLocations
           ? const Center(child: CircularProgressIndicator())
@@ -306,7 +321,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     load: (api) => api.listCategories(),
                     create: (api, name) => api.createCategory(name),
                     errorMessage: (e) => l10n.couldNotAddCategory('$e'),
-                    onChanged: (category) => setState(() { _categoryId = category?.id; _categoryUuid = category?.categoryUuid; }),
+                    onChanged: (category) => setState(() { _dirty=true; _categoryId = category?.id; _categoryUuid = category?.categoryUuid; }),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -321,7 +336,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         items: _locations
                             .map((l) => DropdownMenuItem(value: l.id, child: Text(l.name)))
                             .toList(),
-                        onChanged: (value) => setState(() { _selectedLocationId = value; _selectedLocationUuid = _locations.where((l)=>l.id==value).firstOrNull?.locationUuid; }),
+                        onChanged: (value) => setState(() { _dirty=true;_selectedLocationId = value; _selectedLocationUuid = _locations.where((l)=>l.id==value).firstOrNull?.locationUuid; }),
                       ),
                     ),
                     IconButton(
@@ -355,7 +370,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                         child: QuantityUnitField(
                           value: _quantityUnit,
                           label: l10n.unitLabel,
-                          onChanged: (value) => setState(() => _quantityUnit = value),
+                          onChanged: (value) => setState((){_dirty=true;_quantityUnit=value;}),
                         ),
                       ),
                     ],
@@ -376,9 +391,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                     onTap: _pickBestBeforeDate,
                   ),
                 if(widget.lot!=null)Text('${l10n.smartLot}: ${widget.lot}'),
-                if(!_doesNotSpoil) DateAssistance(key:ValueKey(widget.existingProduct?.productUuid??widget.barcode??'manual'),value:_bestBeforeDate,initialCandidates:widget.dateCandidates,
-                  onSelected:(selection)=>setState((){_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
-                if(!_doesNotSpoil) DateKindField(value:_dateKind,onChanged:(value)=>setState((){_assisted=null;_dateKind=value;})),
+                if(!_doesNotSpoil) ExpiryDateField(key:_dateFieldKey,onEdited:()=>setState(()=>_dirty=true),value:_bestBeforeDate,onChanged:(date)=>setState((){_dirty=true;_assisted=null;_bestBeforeDate=date;})),
+                if(!_doesNotSpoil) DateAssistance(key:ValueKey(widget.existingProduct?.productUuid??widget.barcode??'manual'),value:_bestBeforeDate,onPhoto:(photo)=>setState((){_dirty=true;_ocrPhoto=photo;}),initialCandidates:widget.dateCandidates,
+                  onSelected:(selection)=>setState((){_dirty=true;_assisted=selection;_dateKind=selection.kind;_bestBeforeDate=selection.date;})),
+                if(!_doesNotSpoil) DateKindField(value:_dateKind,onChanged:(value)=>setState((){_dirty=true;_assisted=null;_dateKind=value;})),
                 const SizedBox(height: 24),
                 FilledButton(
                   onPressed: _saving ? null : _save,
@@ -388,6 +404,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
               ],
             ),
-    );
+    ));
   }
 }

@@ -1,3 +1,4 @@
+import '../navigation.dart';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -148,9 +149,7 @@ class _ScanScreenState extends State<ScanScreen> {
   }
 
   Future<void> _openHistory() async {
-    final code = await Navigator.of(
-      context,
-    ).push<String>(MaterialPageRoute(builder: (_) => const ScanHistoryScreen()));
+    final code = await pushAppScreen<String>(context, const ScanHistoryScreen());
     if (code != null) await _lookUp(code);
   }
 
@@ -184,9 +183,7 @@ class _ScanScreenState extends State<ScanScreen> {
             );
           }
         } else {
-          await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: result.canonicalBarcode??code, prefill: result.prefill, scanFrame: frame,dateCandidates:result.dateCandidates,lot:result.lot)),
-          );
+          await pushAppScreen(context, ProductDetailScreen(barcode: result.canonicalBarcode??code, prefill: result.prefill, scanFrame: frame,dateCandidates:result.dateCandidates,lot:result.lot));
         }
       } else {
         await _actOnScan(api, result);
@@ -324,9 +321,7 @@ class _ScanScreenState extends State<ScanScreen> {
             IconButton(
               icon: Badge(label: Text('$pendingCount'), child: const Icon(Icons.pending_actions)),
               tooltip: l10n.pendingScans,
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const PendingScansScreen()),
-              ),
+              onPressed: () => pushAppScreen(context, const PendingScansScreen()),
             ),
         ],
       ),

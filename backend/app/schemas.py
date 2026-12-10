@@ -189,6 +189,7 @@ class StockConsumeResult(BaseModel):
 
 
 class StockOverviewItem(StockEntryRead):
+    product_image_url: str | None = None
     product_open_shelf_life_days: int | None = None
     product_does_not_spoil: bool = False
     product_name: str

@@ -1,3 +1,4 @@
+import '../navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
@@ -28,17 +29,13 @@ class _PendingScansScreenState extends State<PendingScansScreen> {
       try {
         final result = await api.lookupBarcode(scan.barcode);
         if (!mounted) return;
-        final saved = await Navigator.of(context).push<bool>(
-          MaterialPageRoute(
-            builder: (_) => ProductDetailScreen(
+        final saved = await pushAppScreen<bool>(context, ProductDetailScreen(
               barcode: result.canonicalBarcode??scan.barcode,
               existingProduct: result.localProduct,
               prefill: result.prefill,
               dateCandidates:result.dateCandidates,
               lot:result.lot,
-            ),
-          ),
-        );
+            ));
         if (saved == true) await queue.remove(scan);
       } on http.ClientException {
         // Still offline -- the rest will fail the same way, stop here.
