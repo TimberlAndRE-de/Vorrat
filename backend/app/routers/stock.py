@@ -1,15 +1,18 @@
 import csv
 import io
+import math
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, update
+from sqlalchemy import case, or_, func, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from app.db import get_db
+from app.activity import inventory_session as get_db
+from app.activity import record as activity_record, stock_values
+from app import batch_photos, preconditions
 from app.models import ConsumptionLog, Location, Product, StockEntry
 from app.routers.settings import get_app_settings
 from app.schemas import (
@@ -40,11 +43,10 @@ router = APIRouter(prefix="/api/stock", tags=["stock"])
 def _effective_expiry(
     best_before_date: date | None, opened_at: date | None, open_shelf_life_days: int | None
 ) -> date | None:
-    opened_expiry = (
-        opened_at + timedelta(days=open_shelf_life_days)
-        if opened_at is not None and open_shelf_life_days is not None
-        else None
-    )
+    opened_expiry = None
+    if opened_at is not None and open_shelf_life_days is not None:
+        try:opened_expiry=opened_at+timedelta(days=open_shelf_life_days)
+        except OverflowError:opened_expiry=date.max if open_shelf_life_days>=0 else date.min
     candidates = [d for d in (best_before_date, opened_expiry) if d is not None]
     return min(candidates) if candidates else None
 
@@ -60,6 +62,17 @@ def _status(expiry: date | None, expiring_soon_days: int, does_not_spoil: bool =
     if expiry <= today + timedelta(days=expiring_soon_days):
         return "expiring_soon"
     return "ok"
+
+
+def _effective_expiry_sql():
+    raw=func.date(StockEntry.opened_at,func.printf('%+d days',Product.default_open_shelf_life_days))
+    opened=case(
+        (or_(StockEntry.opened_at.is_(None),Product.default_open_shelf_life_days.is_(None)),None),
+        (or_(raw.is_(None),raw<'0001-01-01'),case((Product.default_open_shelf_life_days<0,date.min),else_=date.max)),
+        else_=raw)
+    return case((StockEntry.best_before_date.is_(None),opened),
+        (opened.is_(None),StockEntry.best_before_date),
+        (StockEntry.best_before_date<opened,StockEntry.best_before_date),else_=opened)
 
 
 def _query_stock(
@@ -93,29 +106,15 @@ def _query_stock(
         query = query.filter(Product.category_id == category_id)
 
     expiring_soon_days = get_app_settings(db).expiring_soon_days
-    # Effective expiry (earlier of best_before_date and opened_at + open
-    # shelf life -- see _effective_expiry) depends on the joined Product's
-    # default_open_shelf_life_days, so it can't be filtered/ordered at the
-    # SQL level without duplicating that date arithmetic in raw SQL. Instead,
-    # every match from the SQL filters above is loaded once and
-    # filtering/sorting/pagination below all happen in Python against the
-    # same _effective_expiry used for status -- keeping it the single source
-    # of truth (#225: an opened entry with no best_before_date used to be
-    # invisible to expiring_within_days even though /api/stats already
-    # counted it as expiring_soon).
-    rows = [
-        (entry, _effective_expiry(entry.best_before_date, entry.opened_at, entry.product.default_open_shelf_life_days))
-        for entry in query.all()
-    ]
-
+    expiry_expression=_effective_expiry_sql()
     if expiring_within_days is not None:
-        cutoff = date.today() + timedelta(days=expiring_within_days)
-        rows = [(entry, expiry) for entry, expiry in rows if expiry is not None and expiry <= cutoff]
-
-    # id is a tiebreaker so pagination stays stable across pages when
-    # multiple entries share the same effective expiry (or are all null).
-    rows.sort(key=lambda row: (row[1] is None, row[1] or date.max, row[0].id))
-    rows = rows[offset : offset + limit] if limit is not None else rows[offset:]
+        cutoff=date.today()+timedelta(days=expiring_within_days)
+        query=query.filter(expiry_expression.is_not(None),expiry_expression<=cutoff)
+    # Apply filtering/order/pagination in SQLite, before constructing ORM rows.
+    # Keep the original null-last expiry/id ordering exactly.
+    query=query.order_by(expiry_expression.is_(None),expiry_expression,StockEntry.id).offset(offset)
+    if limit is not None:query=query.limit(limit)
+    rows=[(entry,_effective_expiry(entry.best_before_date,entry.opened_at,entry.product.default_open_shelf_life_days)) for entry in query.all()]
 
     items = []
     for entry, expiry in rows:
@@ -127,6 +126,8 @@ def _query_stock(
                 product_category=entry.product.category_name,
                 product_low_stock_threshold=entry.product.low_stock_threshold,
                 product_quantity_unit=entry.product.quantity_unit,
+                product_open_shelf_life_days=entry.product.default_open_shelf_life_days,
+                product_does_not_spoil=entry.product.does_not_spoil,
                 location_name=entry.location.name if entry.location else None,
                 effective_expiry_date=expiry,
                 status=_status(
@@ -179,6 +180,9 @@ def export_stock_csv(db: Session = Depends(get_db)):
             "location",
             "amount",
             "best_before_date",
+            "expiry_kind",
+            "default_open_shelf_life_days",
+            "does_not_spoil",
             "purchased_date",
             "opened_at",
             "price",
@@ -194,6 +198,9 @@ def export_stock_csv(db: Session = Depends(get_db)):
                 escape_csv_formula_injection(item.location_name or ""),
                 item.amount,
                 item.best_before_date or "",
+                item.expiry_kind,
+                item.product_open_shelf_life_days if item.product_open_shelf_life_days is not None else "",
+                "true" if item.product_does_not_spoil else "false",
                 item.purchased_date or "",
                 item.opened_at or "",
                 item.price if item.price is not None else "",
@@ -226,12 +233,15 @@ def _resolve_product(
     barcode: str | None,
     cache: dict[str, Product],
     quantity_unit: str | None = None,
+    shelf_life: int | None = None,
+    does_not_spoil: bool = False,
 ) -> Product:
     # quantity_unit is only ever applied to a brand-new Product -- an
     # existing match (by barcode or name) keeps whatever unit it already
     # has, since that unit is shared by every other stock entry for the
     # same product and a stock CSV re-import shouldn't silently redefine it.
     new_product_kwargs = {"quantity_unit": quantity_unit} if quantity_unit else {}
+    new_product_kwargs.update(default_open_shelf_life_days=shelf_life,does_not_spoil=does_not_spoil)
 
     # Barcode wins when present (it's the more precise match); a cache keyed
     # by barcode/name is required in addition to the DB lookup so that two
@@ -252,7 +262,7 @@ def _resolve_product(
     key = f"name:{name.lower()}"
     if key in cache:
         return cache[key]
-    product = db.query(Product).filter(func.lower(Product.name) == name.lower()).first()
+    product = db.query(Product).filter(func.lower(Product.name) == name.lower(),Product.is_deleted.is_(False)).first()
     if product is None:
         product = Product(name=name, **new_product_kwargs)
         db.add(product)
@@ -340,9 +350,12 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                     amount = float(amount_raw)
                 except ValueError:
                     raise ValueError(f"invalid amount: {amount_raw!r}") from None
-                if amount <= 0:
-                    raise ValueError(f"amount must be greater than 0: {amount_raw!r}")
+                if not math.isfinite(amount) or not 0 < amount <= 1e12:
+                    raise ValueError(f"amount must be finite and in (0, 1e12]: {amount_raw!r}")
 
+                expiry_kind=(row.get('expiry_kind') or '').strip() or 'best_before'
+                if expiry_kind not in {'best_before','use_by','expiration','unknown'}:
+                    raise ValueError('unknown expiry_kind')
                 best_before_date = _parse_optional_date(row, "best_before_date")
                 purchased_date = _parse_optional_date(row, "purchased_date")
                 opened_at = _parse_optional_date(row, "opened_at")
@@ -354,29 +367,46 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
                         price = float(price_raw)
                     except ValueError:
                         raise ValueError(f"invalid price: {price_raw!r}") from None
-                    if price < 0:
-                        raise ValueError(f"price must not be negative: {price_raw!r}")
+                    if not math.isfinite(price) or not 0 <= price <= 1e12:
+                        raise ValueError(f"price must be finite and in [0, 1e12]: {price_raw!r}")
 
                 quantity_unit = unescape_csv_formula_injection((row.get("quantity_unit") or "").strip()) or None
 
+                shelf_text=(row.get('default_open_shelf_life_days') or '').strip()
+                shelf_life=None
+                if shelf_text:
+                    try:shelf_life=int(shelf_text)
+                    except ValueError:raise ValueError('invalid default_open_shelf_life_days') from None
+                    if not 0<=shelf_life<=36500:raise ValueError('invalid default_open_shelf_life_days')
+                spoil_text=(row.get('does_not_spoil') or '').strip().lower()
+                if spoil_text not in {'','true','false'}:raise ValueError('invalid does_not_spoil')
+                product = _resolve_product(db, name, barcode, product_cache, quantity_unit,shelf_life,spoil_text=='true')
+                if 'default_open_shelf_life_days' in row and product.default_open_shelf_life_days!=shelf_life:
+                    raise ValueError('opened shelf life differs from existing product')
+                if spoil_text and product.does_not_spoil!=(spoil_text=='true'):
+                    raise ValueError('does_not_spoil differs from existing product')
+
+                if quantity_unit is not None and product.quantity_unit!=quantity_unit:
+                    raise ValueError('quantity_unit differs from existing product; use a separate product')
                 location_raw = unescape_csv_formula_injection((row.get("location") or "").strip())
                 location_id = None
                 if location_raw:
                     location_id = _resolve_location(db, location_raw, location_cache).id
-
-                product = _resolve_product(db, name, barcode, product_cache, quantity_unit)
 
                 entry = StockEntry(
                     product_id=product.id,
                     location_id=location_id,
                     amount=amount,
                     best_before_date=best_before_date,
+                    expiry_kind=expiry_kind,
                     purchased_date=purchased_date,
                     opened_at=opened_at,
                     price=price,
                 )
                 db.add(entry)
                 db.flush()
+                activity_record(db, 'stock_added', product=product, batch_id=entry.id, quantity=entry.amount,
+                                after=stock_values(db, entry))
                 imported += 1
             except ValueError as exc:
                 if len(errors) < IMPORT_CSV_MAX_ERRORS:
@@ -420,12 +450,15 @@ async def import_stock_csv(request: Request, db: Session = Depends(get_db)):
 
 @router.post("", response_model=StockEntryRead, status_code=201)
 def add_stock(payload: StockEntryCreate, db: Session = Depends(get_db)):
+    preconditions.require(db,'product',payload.product_id,[payload.product_uuid,payload.product_revision])
     if not db.get(Product, payload.product_id):
         raise HTTPException(404, "Product not found")
-    if payload.location_id is not None and not db.get(Location, payload.location_id):
-        raise HTTPException(404, "Location not found")
-    entry = StockEntry(**payload.model_dump())
+    preconditions.require_lifetime(db, 'location', payload.location_id)
+    entry = StockEntry(**payload.model_dump(exclude={'product_uuid','product_revision'}))
     db.add(entry)
+    db.flush()
+    activity_record(db, 'stock_added', product=entry.product, batch_id=entry.id, quantity=entry.amount,
+                    after=stock_values(db, entry))
     db.commit()
     db.refresh(entry)
     return entry
@@ -459,15 +492,19 @@ def _consume_entry(
     the WHERE clause against the first's already-committed result, and its
     UPDATE simply matches zero rows.
     """
+    before = stock_values(db, entry)
+    product, batch_id = entry.product, entry.id
     result = db.execute(
         update(StockEntry)
         .where(StockEntry.id == entry.id, StockEntry.amount >= amount)
-        .values(amount=StockEntry.amount - amount)
+        .values(amount=StockEntry.amount - amount,revision=StockEntry.revision+1)
     )
     if result.rowcount == 0:
         raise HTTPException(422, "Requested amount exceeds the entry's remaining stock")
     log = ConsumptionLog(
         product_id=entry.product_id,
+        product_uuid=entry.product.product_uuid,
+        product_name_snapshot=entry.product.name,
         amount=amount,
         reason=reason,
         quantity_unit=entry.product.quantity_unit,
@@ -479,7 +516,9 @@ def _consume_entry(
         # reversible consume. product_id/amount/price above already cover the
         # rest of what undo_consume needs to rebuild the removed portion.
         undoable=undoable,
+        undo_expiry_kind=entry.expiry_kind if undoable else None,
         undo_location_id=entry.location_id if undoable else None,
+        undo_location_uuid=entry.location.location_uuid if undoable and entry.location else None,
         undo_best_before_date=entry.best_before_date if undoable else None,
         undo_purchased_date=entry.purchased_date if undoable else None,
         undo_opened_at=entry.opened_at if undoable else None,
@@ -493,10 +532,20 @@ def _consume_entry(
     # so this sees that uncommitted write) rather than trusting the
     # Python-side entry.amount, which may be stale.
     db.refresh(entry)
+    after = stock_values(db, entry)
+    if entry.amount <= 1e-9:
+        after['amount'] = 0
+        after['removed'] = True
+    event = activity_record(db, 'stock_consumed' if reason == 'used' else 'stock_discarded',
+                            product=product, batch_id=batch_id, quantity=amount,
+                            before=before, after=after)
+    log.activity_id = event.id
     # Repeated float subtraction (e.g. ten 0.1 consumes) can leave a tiny
     # non-zero residue instead of an exact 0, so treat anything below this
     # epsilon as fully consumed rather than leaving a ghost entry behind.
     if entry.amount <= 1e-9:
+        batch_photos.detach(db, entry, log)
+        db.flush()
         db.delete(entry)
         return True, log.id
     return False, log.id
@@ -506,15 +555,22 @@ def _delete_entry(db: Session, entry: StockEntry) -> None:
     """Removes `entry` without going through consume -- there's no "used"
     amount to attribute, so this counts as spoiled/discarded for the waste
     summary. Caller is responsible for commit."""
+    event = activity_record(db, 'stock_deleted', product=entry.product, batch_id=entry.id,
+                            quantity=entry.amount, before=stock_values(db, entry))
     db.add(
         ConsumptionLog(
+            activity_id=event.id,
             product_id=entry.product_id,
+            product_uuid=entry.product.product_uuid,
+            product_name_snapshot=entry.product.name,
             amount=entry.amount,
             reason="spoiled",
             quantity_unit=entry.product.quantity_unit,
             price=entry.price,
         )
     )
+    batch_photos.detach(db, entry)
+    db.flush()
     db.delete(entry)
 
 
@@ -523,7 +579,7 @@ def _get_entries_or_404(db: Session, entry_ids: list[int]) -> list[StockEntry]:
     every id that doesn't exist, before any mutation happens -- so a bulk
     request with even one bogus id changes nothing (all-or-nothing)."""
     unique_ids = list(dict.fromkeys(entry_ids))
-    entries = db.query(StockEntry).filter(StockEntry.id.in_(unique_ids)).all()
+    entries = db.query(StockEntry).options(joinedload(StockEntry.product), joinedload(StockEntry.location)).filter(StockEntry.id.in_(unique_ids)).all()
     by_id = {entry.id: entry for entry in entries}
     missing = [i for i in unique_ids if i not in by_id]
     if missing:
@@ -542,7 +598,7 @@ def _get_entries_or_404(db: Session, entry_ids: list[int]) -> list[StockEntry]:
 def bulk_consume_stock(payload: BulkStockConsume, db: Session = Depends(get_db)):
     """Fully consumes every listed entry (its whole remaining amount), each
     logged exactly like a single consume-to-zero would be."""
-    entries = _get_entries_or_404(db, payload.entry_ids)
+    entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
         _consume_entry(db, entry, entry.amount, payload.reason)
     db.commit()
@@ -551,7 +607,7 @@ def bulk_consume_stock(payload: BulkStockConsume, db: Session = Depends(get_db))
 
 @router.post("/bulk/delete", response_model=BulkStockDeleteResult)
 def bulk_delete_stock(payload: BulkStockEntryIds, db: Session = Depends(get_db)):
-    entries = _get_entries_or_404(db, payload.entry_ids)
+    entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
         _delete_entry(db, entry)
     db.commit()
@@ -560,11 +616,14 @@ def bulk_delete_stock(payload: BulkStockEntryIds, db: Session = Depends(get_db))
 
 @router.post("/bulk/move", response_model=BulkStockMoveResult)
 def bulk_move_stock(payload: BulkStockMove, db: Session = Depends(get_db)):
-    if not db.get(Location, payload.location_id):
-        raise HTTPException(404, "Location not found")
-    entries = _get_entries_or_404(db, payload.entry_ids)
+    preconditions.require_lifetime(db, 'location', payload.location_id)
+    entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
+        before = stock_values(db, entry)
         entry.location_id = payload.location_id
+        if before['location_id'] != payload.location_id:
+            activity_record(db, 'stock_moved', product=entry.product, batch_id=entry.id,
+                            quantity=entry.amount, before=before, after=stock_values(db, entry))
     db.commit()
     for entry in entries:
         db.refresh(entry)
@@ -577,13 +636,23 @@ def update_stock(entry_id: int, payload: StockEntryUpdate, db: Session = Depends
     if not entry:
         raise HTTPException(404, "Stock entry not found")
     updates = payload.model_dump(exclude_unset=True)
+    before = stock_values(db, entry)
     # Mirrors add_stock's location_id validation above -- PATCH previously
     # skipped this check and let an unknown location_id fall through to a
     # raw 500 from SQLite's FK enforcement.
-    if updates.get("location_id") is not None and not db.get(Location, updates["location_id"]):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'location', updates.get('location_id'))
     for key, value in updates.items():
         setattr(entry, key, value)
+    after = stock_values(db, entry)
+    changes = {key for key in before if before[key] != after[key]}
+    kinds = []
+    if 'amount' in changes: kinds.append('stock_corrected')
+    if changes & {'best_before_date', 'expiry_kind'}: kinds.append('stock_expiry_changed')
+    if 'location_id' in changes: kinds.append('stock_moved')
+    if changes - {'amount', 'best_before_date', 'expiry_kind', 'location_id', 'location_name'}: kinds.append('stock_updated')
+    for kind in kinds:
+        activity_record(db, kind, product=entry.product, batch_id=entry.id,
+                        quantity=entry.amount, before=before, after=after)
     db.commit()
     db.refresh(entry)
     return entry
@@ -599,13 +668,13 @@ def consume_stock(entry_id: int, payload: StockEntryConsume, db: Session = Depen
     )
     db.commit()
     if fully_consumed:
-        return StockConsumeResult(entry=None, consumption_log_id=log_id)
+        return StockConsumeResult(entry=None, consumption_log_id=log_id,operation_uuid=db.get(ConsumptionLog,log_id).operation_uuid)
     db.refresh(entry)
-    return StockConsumeResult(entry=entry, consumption_log_id=log_id)
+    return StockConsumeResult(entry=entry, consumption_log_id=log_id,operation_uuid=db.get(ConsumptionLog,log_id).operation_uuid)
 
 
 @router.post("/undo/{log_id}", response_model=StockEntryRead, status_code=201)
-def undo_consume(log_id: int, db: Session = Depends(get_db)):
+def undo_consume(log_id: int, request: Request, db: Session = Depends(get_db)):
     """Reverses a single consume (#160, hardened in #224): atomically
     deletes the ConsumptionLog row `log_id` and recreates the StockEntry
     portion that consume removed -- entirely from the immutable snapshot
@@ -618,28 +687,48 @@ def undo_consume(log_id: int, db: Session = Depends(get_db)):
     delete/bulk-delete rows -- which the UI never offered Undo for -- are
     rejected with 409. Validation (log exists + undoable, product/location
     still exist) happens before any db.add/db.delete, so a rejected call
-    changes nothing. Deleting the log makes undo one-shot: a second call for
-    the same id 404s, since the row is already gone."""
+    changes nothing. Retain the operation as an idempotency receipt: retries
+    return the same restored batch and never create additional stock."""
     log = db.get(ConsumptionLog, log_id)
     if not log:
         raise HTTPException(404, "Consumption log entry not found")
+    expected=request.headers.get('X-Vorrat-Operation')
+    if not expected:raise HTTPException(428,'operation_precondition_required')
+    if expected!=log.operation_uuid:raise HTTPException(409,'operation_identity_changed')
+    if log.undone:
+        restored=db.query(StockEntry).filter(StockEntry.batch_uuid==log.restored_batch_uuid).first()
+        if restored:return restored
+        raise HTTPException(409,'undo_already_applied')
+    product=db.get(Product,log.product_id)
+    if not product or product.is_deleted or not log.product_uuid or product.product_uuid!=log.product_uuid:
+        raise HTTPException(409,'undo_product_unavailable')
+    if log.quantity_unit!=product.quantity_unit:raise HTTPException(409,'undo_unit_changed')
     if not log.undoable:
         raise HTTPException(409, "This consumption log entry cannot be undone")
     if not db.get(Product, log.product_id):
         raise HTTPException(404, "Product not found")
     if log.undo_location_id is not None and not db.get(Location, log.undo_location_id):
         raise HTTPException(404, "Location not found")
+    if log.undo_location_id is not None and db.get(Location,log.undo_location_id).location_uuid!=log.undo_location_uuid:
+        raise HTTPException(409,'undo_location_changed')
     entry = StockEntry(
         product_id=log.product_id,
         location_id=log.undo_location_id,
         amount=log.amount,
         best_before_date=log.undo_best_before_date,
         purchased_date=log.undo_purchased_date,
+        expiry_kind=log.undo_expiry_kind or 'best_before',
         opened_at=log.undo_opened_at,
         price=log.price,
     )
     db.add(entry)
-    db.delete(log)
+    db.flush()
+    activity_record(db, 'stock_restored', product=entry.product, batch_id=entry.id, quantity=entry.amount,
+                    before={'undo_activity_id': log.activity_id}, after=stock_values(db, entry))
+    batch_photos.restore(db, log, entry)
+    db.flush()
+    log.undone=True
+    log.restored_batch_uuid=entry.batch_uuid
     db.commit()
     db.refresh(entry)
     return entry

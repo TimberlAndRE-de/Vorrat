@@ -1,0 +1,32 @@
+# Candidate ONLY. Requires authorized physical UID/GID and target-engine checks.
+# Do not apply to TIMBERHOME until docs/runtime-hardening.md is accepted.
+version: '2.4'
+services:
+  vorrat:
+    image: '${VORRAT_IMAGE:?Set the independently approved digest reference}'
+    user: '${VORRAT_UID:?Verify the existing bind-mount owner UID}:${VORRAT_GID:?Verify the existing bind-mount owner GID}'
+    restart: 'no'
+    ports: ['127.0.0.1:8099:8099']
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777']
+    volumes:
+      - '/volume1/docker/vorrat2:/data'
+    environment:
+      DATABASE_URL: 'sqlite:////data/vorrat.db'
+      AUTH_DATABASE_URL: 'sqlite:////data/auth.db'
+      UPLOADS_DIR: '/data/uploads'
+      AUTH_COOKIE_SECURE: 'true'
+      AUTH_SESSION_IDLE_DAYS: '30'
+      AUTH_SESSION_ABSOLUTE_DAYS: '0'
+      AUTH_SESSION_RENEW_SECONDS: '60'
+      TRUSTED_HOSTS: '["${VORRAT_PUBLIC_HOST:?Set the HTTPS hostname}","localhost","127.0.0.1"]'
+      PUBLIC_ORIGIN: 'https://${VORRAT_PUBLIC_HOST}'
+      TRUSTED_PROXY_IPS: '${VORRAT_TRUSTED_PROXIES:?Set verified literal proxy IPs/CIDRs as JSON; no wildcard}'
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8099/api/health',timeout=3))['status']=='ok'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3

@@ -87,10 +87,61 @@ http {{
                 cookie = response.headers["set-cookie"]
                 assert "__Host-vorrat_session=" in cookie and "HttpOnly" in cookie and "Secure" in cookie and "SameSite=strict" in cookie
                 csrf = response.json()["csrf_token"]
+                assert 2591940 <= int(cookie.split("Max-Age=")[1].split(";")[0]) <= 2592000
+                assert "expires=" in cookie.lower()
+                assert "set-cookie" not in client.get("/api/auth/session").headers
+                activity = client.get('/api/activity')
+                assert activity.status_code == 200 and 'no-store' in activity.headers['cache-control']
+                assert 'set-cookie' not in activity.headers
+                assert client.patch('/api/auth/preferences', json={'language': 'de'}).status_code == 403
+                assert client.patch('/api/auth/preferences', json={'language': 'de'},
+                                    headers={'Origin': base, 'X-CSRF-Token': csrf}).status_code == 200
+                assert client.post("/api/auth/activity").status_code == 403
+                docker("exec", application, "python", "-c",
+                       "from app import auth; from sqlalchemy import update; db=auth.AuthSession(); db.execute(update(auth.Session).values(last_seen=auth.Session.last_seen-120)); db.commit(); db.close()")
+                renewed = client.post("/api/auth/activity", headers={"Origin": base, "X-CSRF-Token": csrf})
+                assert renewed.status_code == 204 and "Max-Age=2592000" in renewed.headers["set-cookie"]
+                assert "Secure" in renewed.headers["set-cookie"] and "HttpOnly" in renewed.headers["set-cookie"]
                 assert client.get("/api/products").status_code == 200
                 assert client.post("/api/products", json={"name": "blocked"}).status_code == 403
                 assert client.post("/api/products", json={"name": "blocked"}, headers={"Origin": "https://evil.invalid", "X-CSRF-Token": csrf}).status_code == 403
                 assert client.get("/api/products", headers={"Host": "evil.invalid"}).status_code == 400
+                import base64
+                product = client.post('/api/products', json={'name':'TLS photo fixture'}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
+                batch = client.post('/api/stock', json={'product_id':product['id'],'product_uuid':product['product_uuid'],'product_revision':product['revision'],'amount':1}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
+                png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP4z8AARwgWXg4ArpMP8aaUSCMAAAAASUVORK5CYII=')
+                uploaded = client.post('/api/stock/'+str(batch['id'])+'/photos', files={'file':('fixture.png',png,'image/png')}, headers={'Origin':base,'X-CSRF-Token':csrf,'X-Vorrat-Batch':batch['batch_uuid']})
+                assert uploaded.status_code == 201
+                photo = uploaded.json()
+                guarded={'Origin':base,'X-CSRF-Token':csrf,'X-Vorrat-Batch':batch['batch_uuid']}
+                assert client.post(f"/api/stock/{batch['id']}/photos/{photo['id']}/ocr").status_code == 403
+                recognized=client.post(f"/api/stock/{batch['id']}/photos/{photo['id']}/ocr",headers=guarded,timeout=20)
+                assert recognized.status_code == 200 and recognized.json()['requires_confirmation'] is True
+                assert client.patch('/api/settings',json={'notifications_enabled':True},headers=guarded).status_code == 200
+                assert client.patch('/api/auth/notification-preferences',json={'enabled':True},headers=guarded).status_code == 200
+                assert client.patch(f"/api/products/{product['id']}",json={'low_stock_threshold':2},headers=guarded|{'X-Vorrat-Objects':json.dumps({'product:'+str(product['id']):[product['product_uuid'],product['revision']]})}).status_code == 200
+                events=client.get('/api/notification-events')
+                assert events.status_code == 200 and len(events.json()['items']) == 1
+                assert 'set-cookie' not in events.headers
+                original_event=events.json()['items'][0]['event_id']
+                assert client.post('/api/notification-events/'+original_event+'/ack',headers=guarded).status_code == 204
+                # Replenish and deplete entirely between real HTTPS feed pulls.
+                for amount in (3,1):
+                    batch=next(row for row in client.get('/api/stock').json() if row['id']==batch['id'])
+                    guarded['X-Vorrat-Objects']=json.dumps({'stock:'+str(batch['id']):[batch['batch_uuid'],batch['revision']]})
+                    assert client.patch(f"/api/stock/{batch['id']}",json={'amount':amount},headers=guarded).status_code == 200
+                rearmed=client.get('/api/notification-events').json()['items']
+                assert len(rearmed) == 1 and rearmed[0]['event_id'] != original_event
+                for _ in range(2):
+                    assert client.post('/api/notification-events/'+original_event+'/ack',headers=guarded).status_code == 204
+                    assert client.get('/api/notification-events').json()['items'] == rearmed
+                for _ in range(2):
+                    assert client.post('/api/notification-events/'+rearmed[0]['event_id']+'/ack',headers=guarded).status_code == 204
+                batch=next(row for row in client.get('/api/stock').json() if row['id']==batch['id'])
+                guarded['X-Vorrat-Objects']=json.dumps({'stock:'+str(batch['id']):[batch['batch_uuid'],batch['revision']]})
+                assert client.post(f"/api/stock/{batch['id']}/consume",json={'amount':0.25},headers=guarded).status_code == 200
+                assert client.get('/api/notification-events').json()['items'] == []
+                assert client.get(photo['url']).status_code == client.get(photo['thumbnail_url']).status_code == 200
                 created = client.post("/api/auth/tokens", json={"name": "n8n TLS fixture", "scopes": ["expiry:read"],
                     "expires_at": int(time.time()) + 3600}, headers={"Origin": base, "X-CSRF-Token": csrf})
                 assert created.status_code == 201
@@ -98,7 +149,12 @@ http {{
                 with httpx.Client(base_url=base, verify=context, trust_env=False) as integration:
                     headers = {"Authorization": "Bearer " + token["secret"]}
                     assert integration.get("/api/expiry", headers=headers).status_code == 200
-                    for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png"):
+                    assert integration.post("/api/auth/activity", headers=headers).status_code == 403
+                    assert integration.get(photo['url'], headers=headers).status_code == 403
+                    assert integration.get(photo['thumbnail_url'], headers=headers).status_code == 403
+                    for path in ("/api/products", "/api/backup", "/api/auth/users", "/uploads/fixture.png",
+                                 '/api/activity', '/api/activity/actors', '/api/activity/products', '/api/auth/preferences',
+                                 '/api/notification-events','/api/notification-summary','/api/auth/notification-preferences'):
                         assert integration.get(path, headers=headers).status_code == 403
                     assert client.delete(f"/api/auth/tokens/{token['id']}", headers={"X-CSRF-Token": csrf, "Origin": base}).status_code == 204
                     assert integration.get("/api/expiry", headers=headers).status_code == 401

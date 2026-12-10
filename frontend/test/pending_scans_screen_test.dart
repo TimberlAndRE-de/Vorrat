@@ -82,6 +82,10 @@ void main() {
     expect(find.text('Add to stock'), findsOneWidget);
     expect(find.text('Test Product'), findsOneWidget);
 
+    await tester.pumpAndSettle();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 

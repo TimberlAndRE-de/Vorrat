@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -29,6 +29,14 @@ class NamedRead(BaseModel):
     created_at: datetime
 
 
+class LocationRead(NamedRead):
+    location_uuid: str
+
+
+class CategoryRead(NamedRead):
+    category_uuid: str
+
+
 class ProductCreate(BaseModel):
     barcode: str | None = None
     name: str = Field(min_length=1)
@@ -36,32 +44,44 @@ class ProductCreate(BaseModel):
     category_id: int | None = None
     quantity_unit: str = "pcs"
     default_location_id: int | None = None
-    default_best_before_days: int | None = None
-    default_open_shelf_life_days: int | None = None
-    low_stock_threshold: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    target_stock_level: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    default_consume_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    default_best_before_days: int | None = Field(default=None,ge=0,le=36500)
+    default_open_shelf_life_days: int | None = Field(default=None,ge=0,le=36500)
+    low_stock_threshold: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    target_stock_level: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    default_consume_amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     does_not_spoil: bool = False
-    expiring_soon_days: int | None = Field(default=None, gt=0)
+    expiring_soon_days: int | None = Field(default=None, gt=0,le=36500)
 
     _strip_name = field_validator("name", mode="before")(_strip_name)
     _normalize_barcode = field_validator("barcode", mode="before")(normalize_barcode)
 
 
-class ProductUpdate(BaseModel):
+class NonNullPatch(BaseModel):
+    nonnullable_fields: ClassVar[frozenset[str]] = frozenset()
+
+    @model_validator(mode='before')
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if isinstance(value,dict) and any(key in value and value[key] is None for key in cls.nonnullable_fields):
+            raise ValueError('null is not allowed for required fields; omit unchanged fields')
+        return value
+
+
+class ProductUpdate(NonNullPatch):
+    nonnullable_fields = frozenset({'name','quantity_unit','does_not_spoil'})
     barcode: str | None = None
     name: str | None = Field(default=None, min_length=1)
     image_url: str | None = None
     category_id: int | None = None
     quantity_unit: str | None = None
     default_location_id: int | None = None
-    default_best_before_days: int | None = None
-    default_open_shelf_life_days: int | None = None
-    low_stock_threshold: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    target_stock_level: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    default_consume_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    default_best_before_days: int | None = Field(default=None,ge=0,le=36500)
+    default_open_shelf_life_days: int | None = Field(default=None,ge=0,le=36500)
+    low_stock_threshold: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    target_stock_level: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
+    default_consume_amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     does_not_spoil: bool | None = None
-    expiring_soon_days: int | None = Field(default=None, gt=0)
+    expiring_soon_days: int | None = Field(default=None, gt=0,le=36500)
 
     _strip_name = field_validator("name", mode="before")(_strip_name)
     _normalize_barcode = field_validator("barcode", mode="before")(normalize_barcode)
@@ -71,14 +91,18 @@ class ProductRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    product_uuid: str
+    revision: int
     barcode: str | None
     extra_barcodes: list[str]
     name: str
     image_url: str | None
     category_id: int | None
     category_name: str | None
+    category_uuid: str | None
     quantity_unit: str
     default_location_id: int | None
+    default_location_uuid: str | None
     default_best_before_days: int | None
     default_open_shelf_life_days: int | None
     low_stock_threshold: float | None
@@ -93,6 +117,8 @@ class ProductMerge(BaseModel):
     """Body for POST /api/products/{id}/merge -- the product being kept."""
 
     into_product_id: int
+    into_product_uuid: str
+    into_revision: int
 
 
 class ProductBarcodeCreate(BaseModel):
@@ -102,27 +128,32 @@ class ProductBarcodeCreate(BaseModel):
 
 
 class StockEntryCreate(BaseModel):
+    product_uuid: str
+    product_revision: int
     product_id: int
     location_id: int | None = None
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: float = Field(gt=0, le=1e12, allow_inf_nan=False)
     best_before_date: date | None = None
+    expiry_kind: Literal['best_before','use_by','expiration','unknown'] = 'best_before'
     purchased_date: date | None = None
     # Per-unit price -- see StockEntry.price's docstring in models.py for
     # why per-unit rather than a total for the whole entry.
-    price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    price: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
 
 
-class StockEntryUpdate(BaseModel):
+class StockEntryUpdate(NonNullPatch):
+    nonnullable_fields = frozenset(['amount', 'expiry_kind'])
     location_id: int | None = None
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     best_before_date: date | None = None
+    expiry_kind: Literal['best_before','use_by','expiration','unknown'] | None = None
     purchased_date: date | None = None
     opened_at: date | None = None
-    price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    price: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
 
 
 class StockEntryConsume(BaseModel):
-    amount: float = Field(gt=0, allow_inf_nan=False)
+    amount: float = Field(gt=0, le=1e12, allow_inf_nan=False)
     reason: Literal["used", "spoiled"] = "used"
 
 
@@ -130,10 +161,15 @@ class StockEntryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    batch_uuid: str
+    revision: int
+    product_uuid: str
     product_id: int
     location_id: int | None
+    location_uuid: str | None
     amount: float
     best_before_date: date | None
+    expiry_kind: str
     purchased_date: date | None
     opened_at: date | None
     price: float | None
@@ -149,9 +185,12 @@ class StockConsumeResult(BaseModel):
 
     entry: StockEntryRead | None
     consumption_log_id: int
+    operation_uuid: str
 
 
 class StockOverviewItem(StockEntryRead):
+    product_open_shelf_life_days: int | None = None
+    product_does_not_spoil: bool = False
     product_name: str
     product_barcode: str | None
     product_category: str | None
@@ -170,6 +209,7 @@ class StockOverviewItem(StockEntryRead):
 
 class BulkStockEntryIds(BaseModel):
     entry_ids: list[int] = Field(min_length=1)
+    targets: dict[str,list[str | int]]
 
 
 class BulkStockConsume(BulkStockEntryIds):
@@ -208,6 +248,8 @@ class ConsumptionLogRead(BaseModel):
 
     id: int
     product_id: int
+    product_uuid: str | None = None
+    operation_uuid: str
     amount: float
     reason: str
     quantity_unit: str | None = None
@@ -226,14 +268,17 @@ class AppSettingsRead(BaseModel):
 
     expiring_soon_days: int
     currency: str
+    notifications_enabled: bool
 
 
-class AppSettingsUpdate(BaseModel):
+class AppSettingsUpdate(NonNullPatch):
+    nonnullable_fields = frozenset(['currency', 'expiring_soon_days', 'notifications_enabled'])
     """Every field optional so this is a real PATCH: with a second setting
     added (#324), a required field would mean any partial update silently
     reset the other one."""
 
-    expiring_soon_days: int | None = Field(default=None, gt=0)
+    expiring_soon_days: int | None = Field(default=None, gt=0,le=36500)
+    notifications_enabled: bool | None = None
     currency: str | None = Field(default=None, min_length=3, max_length=3)
 
     @field_validator("currency", mode="before")
@@ -273,9 +318,11 @@ class StatsRead(BaseModel):
 
 
 class ShoppingListItemCreate(BaseModel):
+    product_uuid: str | None = None
+    product_revision: int | None = None
     product_id: int | None = None
     name: str | None = Field(default=None, min_length=1)
-    amount: float = Field(default=1, gt=0, allow_inf_nan=False)
+    amount: float = Field(default=1, gt=0, le=1e12, allow_inf_nan=False)
     unit: str | None = None
     category_id: int | None = None
 
@@ -294,10 +341,13 @@ class ShoppingListItemCreate(BaseModel):
         return self
 
 
-class ShoppingListItemUpdate(BaseModel):
+class ShoppingListItemUpdate(NonNullPatch):
+    nonnullable_fields = frozenset(['amount', 'done'])
+    product_uuid: str | None = None
+    product_revision: int | None = None
     product_id: int | None = None
     name: str | None = Field(default=None, min_length=1)
-    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     unit: str | None = None
     done: bool | None = None
     category_id: int | None = None
@@ -306,9 +356,13 @@ class ShoppingListItemUpdate(BaseModel):
 
 
 class ShoppingListItemRead(BaseModel):
+    product_uuid: str | None
+    product_revision: int | None
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    item_uuid: str
+    revision: int
     product_id: int | None
     name: str
     amount: float
@@ -316,4 +370,5 @@ class ShoppingListItemRead(BaseModel):
     done: bool
     category_id: int | None
     category_name: str | None
+    category_uuid: str | None
     created_at: datetime

@@ -34,7 +34,7 @@ class FakeApiClient extends ApiClient {
   }) async => [];
 
   @override
-  Future<Product> mergeProduct(int id, int intoProductId) async {
+  Future<Product> mergeProduct(int id, int intoProductId,{dynamic expected,dynamic into}) async {
     merged = [id, intoProductId];
     products = products.where((p) => p.id != id).toList();
     return products.first;

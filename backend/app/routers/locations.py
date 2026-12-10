@@ -1,7 +1,9 @@
+from app import preconditions
+
 from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.db import get_db
+from app.activity import inventory_session as get_db
 from app.models import Location, Product, StockEntry
 from app.routers.named_crud import named_crud_router
 
@@ -15,7 +17,7 @@ router = named_crud_router(
 
 @router.delete("/{location_id}", status_code=204)
 def delete_location(location_id: int, db: Session = Depends(get_db)):
-    location = db.get(Location, location_id)
+    location = preconditions.require_lifetime(db, 'location', location_id)
     if not location:
         raise HTTPException(404, "Location not found")
     has_stock = db.query(StockEntry).filter(StockEntry.location_id == location_id).first()

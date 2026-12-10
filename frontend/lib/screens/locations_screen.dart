@@ -25,10 +25,10 @@ class LocationsScreen extends StatelessWidget {
       addError: l10n.couldNotAddLocation,
       renameError: l10n.couldNotRenameLocation,
       deleteError: l10n.couldNotDeleteLocation,
-      load: () async => (await api.listLocations()).map((l) => (id: l.id, name: l.name)).toList(),
+      load: () async => (await api.listLocations()).map((l) => (id: l.id, name: l.name, uuid: l.locationUuid)).toList(),
       create: (name) => api.createLocation(name),
-      rename: (id, name) => api.renameLocation(id, name),
-      remove: api.deleteLocation,
+      rename: (item, name) => api.renameLocation(item.id, name,locationUuid:item.uuid),
+      remove: (item) => api.deleteLocation(item.id,locationUuid:item.uuid),
     );
   }
 }

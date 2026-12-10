@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app import auth, integrations
 from app.routers.authentication import _actor
+from app.authorization import SCOPES
 
 router = APIRouter(prefix="/api/auth/tokens", tags=["integration tokens"])
 
@@ -13,7 +14,7 @@ router = APIRouter(prefix="/api/auth/tokens", tags=["integration tokens"])
 class CreateToken(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=100)
-    scopes: list[str] = Field(min_length=1, max_length=3)
+    scopes: list[str] = Field(min_length=1, max_length=len(SCOPES))
     expires_at: int
 
     @field_validator("name")

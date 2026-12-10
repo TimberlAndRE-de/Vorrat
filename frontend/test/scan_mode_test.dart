@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:vorrat/widgets/add_batch_sheet.dart';
+import 'dart:typed_data';
 import 'package:vorrat/api/client.dart';
 import 'package:vorrat/l10n/app_localizations.dart';
 import 'package:vorrat/models/models.dart';
@@ -19,6 +22,7 @@ class FakeApiClient extends ApiClient {
   List<Map<String, dynamic>> consumeCalls = [];
   List<Map<String, dynamic>> addStockCalls = [];
   bool markedOpened = false;
+  int lookupCalls = 0;
 
   // Simulates the backend's 503 response when it couldn't reach/answer from
   // Open Food Facts (#260) -- distinct from a genuine miss or a dropped
@@ -29,6 +33,7 @@ class FakeApiClient extends ApiClient {
 
   @override
   Future<BarcodeLookupResult> lookupBarcode(String code) async {
+    lookupCalls++;
     if (offUnavailable) throw ApiException(503, '{"source": "none", "reason": "off_unreachable"}');
     return BarcodeLookupResult(
       source: 'local',
@@ -56,14 +61,15 @@ class FakeApiClient extends ApiClient {
   }) async => batches;
 
   @override
-  Future<int> consumeStock(int id, double amount, {String reason = 'used'}) async {
+  Future<int> consumeStock(int id, double amount, {String reason = 'used',dynamic expected,
+}) async {
     consumeCalls.add({'id': id, 'amount': amount, 'reason': reason});
     batches = [];
     return consumeCalls.length;
   }
 
   @override
-  Future<void> markStockOpened(int id) async {
+  Future<void> markStockOpened(int id,{dynamic expected}) async {
     markedOpened = true;
   }
 }
@@ -100,6 +106,30 @@ Future<void> _enterBarcode(WidgetTester tester, String code) async {
 }
 
 void main() {
+  for (final retain in [false, true]) {
+    testWidgets('actual scanner frame is offered only after opt-in ($retain) and cancelled stock stores nothing', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = SettingsProvider();
+      await settings.setRetainScanPhotos(retain);
+      final api = FakeApiClient(settings);
+      await tester.pumpWidget(_wrap(api));
+      await tester.pump();
+      final scanner = tester.widget<MobileScanner>(find.byType(MobileScanner));
+      expect(scanner.controller!.returnImage, retain);
+      final frame = Uint8List.fromList([1, 2, 3]);
+      scanner.onDetect!(BarcodeCapture(barcodes: [Barcode(rawValue: '1234567890123', format: BarcodeFormat.ean13)], image: frame));
+      for (var i = 0; i < 10; i++) { await tester.pump(const Duration(milliseconds: 50)); }
+      final sheet = tester.widget<AddBatchSheet>(find.byType(AddBatchSheet));
+      expect(sheet.scanFrame, retain ? frame : null);
+      Navigator.of(tester.element(find.byType(AddBatchSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(api.addStockCalls, isEmpty);
+      scanner.onDetect!(BarcodeCapture(barcodes: [Barcode(rawValue: '1234567890123', format: BarcodeFormat.ean13)]));
+      await tester.pump();
+      expect(api.lookupCalls, 1);
+      expect(find.byType(AddBatchSheet), findsNothing);
+    });
+  }
   // ScanHistory/ScanQueue persist via SharedPreferences -- without a mocked
   // channel, getInstance() never resolves in the test environment and every
   // scan silently stalls before reaching the mode dispatch.
@@ -320,9 +350,12 @@ void main() {
     expect(api.addStockCalls, [
       {
         'product_id': 1,
+        'product_uuid':null,'product_revision':1,
         'location_id': null,
+        'location_uuid': null,
         'amount': 1.0,
         'best_before_date': null,
+        'expiry_kind':'best_before',
         'price': null,
       },
     ]);

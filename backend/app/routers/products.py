@@ -1,6 +1,10 @@
 import ipaddress
 import socket
 import uuid
+import os
+import time
+import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
@@ -9,12 +13,14 @@ import httpx
 from fastapi.concurrency import run_in_threadpool
 from app.media import validate_image
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app import preconditions
 from app.config import settings
-from app.db import get_db
+from app.activity import inventory_session as get_db, staged_inventory_session, reserve_staged_write
+from app.activity import record as activity_record, product_values, shopping_values
 from app.models import (
     Category,
     ConsumptionLog,
@@ -23,6 +29,7 @@ from app.models import (
     ProductBarcode,
     ShoppingListItem,
     StockEntry,
+    BatchPhoto,
 )
 from app.off_client import OffLookupError, lookup_off
 from app.schemas import ProductBarcodeCreate, ProductCreate, ProductMerge, ProductRead, ProductUpdate
@@ -50,6 +57,9 @@ _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # enough for any legitimate CDN hop chain, but bounded so a malicious/broken
 # host can't make this loop indefinitely.
 _MAX_REDIRECTS = 5
+_IMAGE_FETCH_SECONDS = 8.0
+_IMAGE_FETCH_POOL = ThreadPoolExecutor(max_workers=2,thread_name_prefix='master-image')
+_IMAGE_FETCH_SLOTS = threading.BoundedSemaphore(2)
 
 
 class _UnsafeRedirectTargetError(Exception):
@@ -111,7 +121,7 @@ def _stream_remote(url, address):
     # Pin the TCP target to the checked IP, but verify HTTPS against the
     # original hostname. Environment proxies/netrc/cookies are never used.
     with httpx.Client(timeout=5.0, trust_env=False, follow_redirects=False) as client:
-        with client.stream("GET", target, headers={"Host": original_authority},
+        with client.stream("GET", target, headers={"Host": original_authority,"Accept-Encoding":"identity"},
                            extensions={"sni_hostname": host}) as response:
             yield response
 
@@ -124,7 +134,7 @@ def list_products(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Product).options(joinedload(Product.category), selectinload(Product.barcodes))
+    query = db.query(Product).filter(Product.is_deleted.is_(False)).options(joinedload(Product.category), selectinload(Product.barcodes))
     if barcode:
         query = query.filter(Product.barcode == normalize_barcode(barcode))
     if search:
@@ -140,7 +150,7 @@ def list_products(
 @router.get("/{product_id}", response_model=ProductRead)
 def get_product(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     return product
 
@@ -150,10 +160,8 @@ def _validate_product_references(db: Session, category_id: int | None, default_l
     bad FK should come back as a clean 404, not fall through to SQLite and
     surface as a raw 500 (SQLite's own FK enforcement, turned on in db.py,
     would otherwise be the only thing catching this)."""
-    if category_id is not None and not db.get(Category, category_id):
-        raise HTTPException(404, "Category not found")
-    if default_location_id is not None and not db.get(Location, default_location_id):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'category', category_id)
+    preconditions.require_lifetime(db, 'location', default_location_id)
 
 
 def _barcode_in_use(db: Session, code: str, exclude_product_id: int | None = None) -> bool:
@@ -179,60 +187,73 @@ def _barcode_in_use(db: Session, code: str, exclude_product_id: int | None = Non
     return db.query(primary_q.exists()).scalar() or db.query(alt_q.exists()).scalar()
 
 
-def _cache_remote_image(url: str, product_id: int) -> str | None:
-    """Downloads a third-party image_url (Open Food Facts' CDN, or a pasted
-    external URL) and stores it under UPLOADS_DIR the same way
-    upload_product_image does, so the frontend only ever renders a local
-    /uploads/... path and never hotlinks a third party on every stock-overview
-    load (#262). Best-effort like off_client's lookups: any failure (network,
-    timeout, bad content-type, oversized) just drops the image rather than
-    falling back to the original external URL -- a broken/slow external host
-    shouldn't be able to fail a product save.
-
-    Streams the response and aborts as soon as _MAX_IMAGE_BYTES is exceeded,
-    rather than buffering the whole body first -- a malicious/misbehaving
-    external host can't use an unbounded Content-Length to force this process
-    to hold an arbitrarily large response in memory.
-
-    Follows redirects manually (follow_redirects=False, up to _MAX_REDIRECTS
-    hops) instead of handing that off to httpx, re-running _assert_public_host
-    on each hop's target -- an initial-URL-only host check would otherwise be
-    bypassable by redirecting from an allowed host to an internal one (#288)."""
+def _download_remote_image(url,deadline):
     try:
-        current_url = url
-        for _ in range(_MAX_REDIRECTS + 1):
-            address = _assert_public_host(current_url)
-            with _stream_remote(current_url, address) as response:
+        current=url
+        for _ in range(_MAX_REDIRECTS+1):
+            if time.monotonic()>=deadline:return None
+            address=_assert_public_host(current)
+            if time.monotonic()>=deadline:return None
+            with _stream_remote(current,address) as response:
                 if response.is_redirect:
-                    location = response.headers.get("location")
-                    if not location:
-                        return None
-                    next_url = urljoin(current_url, location)
-                    if urlparse(current_url).scheme == "https" and urlparse(next_url).scheme != "https":
-                        return None
-                    current_url = next_url
+                    location=response.headers.get('location')
+                    if not location:return None
+                    target=urljoin(current,location)
+                    if urlparse(current).scheme=='https' and urlparse(target).scheme!='https':return None
+                    current=target
                     continue
                 response.raise_for_status()
-                content_type = response.headers.get("content-type", "").split(";")[0].strip()
-                ext = _ALLOWED_IMAGE_TYPES.get(content_type)
-                if ext is None:
-                    return None
-                content = bytearray()
-                for chunk in response.iter_bytes():
-                    content += chunk
-                    if len(content) > _MAX_IMAGE_BYTES:
-                        return None
-            validate_image(bytes(content), content_type)
-            break
-        else:
-            # Exhausted _MAX_REDIRECTS hops without reaching a non-redirect
-            # response -- treat like any other malformed/misbehaving host.
-            return None
-    except (httpx.HTTPError, _UnsafeRedirectTargetError, ValueError, HTTPException):
+                if response.headers.get('content-encoding','identity').lower() not in {'','identity'}:return None
+                content_type=response.headers.get('content-type','').split(';')[0].strip()
+                ext=_ALLOWED_IMAGE_TYPES.get(content_type)
+                if ext is None:return None
+                content=bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    if time.monotonic()>=deadline:return None
+                    content.extend(chunk)
+                    if len(content)>_MAX_IMAGE_BYTES:return None
+            validate_image(bytes(content),content_type)
+            if time.monotonic()>=deadline:return None
+            return bytes(content),ext
+    except (httpx.HTTPError,_UnsafeRedirectTargetError,ValueError,HTTPException,OSError):
         return None
-    filename = f"{product_id}-{uuid.uuid4().hex[:12]}{ext}"
-    (UPLOADS_DIR / filename).write_bytes(content)
-    return f"/uploads/{filename}"
+    return None
+
+
+def _stage_remote_image(url):
+    # The request deadline bounds DNS/network/decode waiting. Uninterruptible
+    # resolver/decoder work can occupy at most these two workers; timed-out
+    # workers never publish files or touch inventory. No unbounded queue.
+    if not _IMAGE_FETCH_SLOTS.acquire(blocking=False):return None
+    deadline=time.monotonic()+_IMAGE_FETCH_SECONDS
+    future=_IMAGE_FETCH_POOL.submit(_download_remote_image,url,deadline)
+    future.add_done_callback(lambda future:_IMAGE_FETCH_SLOTS.release())
+    try:return future.result(timeout=max(0,deadline-time.monotonic()))
+    except FutureTimeout:
+        future.cancel()
+        return None
+
+
+def _persist_master_image(staged,product_id):
+    if staged is None:return None
+    content,ext=staged
+    filename=f'{product_id}-{uuid.uuid4().hex}{ext}'
+    path=UPLOADS_DIR/filename
+    descriptor=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o600)
+    with os.fdopen(descriptor,'wb') as output:
+        output.write(content);output.flush();os.fsync(output.fileno())
+    if os.name=='posix':
+        directory=os.open(UPLOADS_DIR,os.O_RDONLY|getattr(os,'O_DIRECTORY',0))
+        try:os.fsync(directory)
+        finally:os.close(directory)
+    # Never unlink on commit uncertainty: offline reconciliation is explicit.
+    return '/uploads/'+filename
+
+
+def _cache_remote_image(url,product_id):
+    # Compatibility helper for direct image-security tests; mutation routes
+    # explicitly stage before acquiring their transaction.
+    return _persist_master_image(_stage_remote_image(url),product_id)
 
 
 def _is_external_url(url: str | None) -> bool:
@@ -255,8 +276,23 @@ def _delete_local_upload(url: str | None) -> None:
         path.unlink(missing_ok=True)
 
 
+def _validate_master_image(value):
+    if value is None:
+        return
+    try:
+        parsed = urlparse(value)
+        valid = parsed.scheme == 'https' and parsed.hostname == 'images.openfoodfacts.org' and parsed.port in (None, 443) and not parsed.username and not parsed.password and not parsed.fragment
+    except ValueError:
+        valid = False
+    if not valid:
+        raise HTTPException(422, 'product_images_off_only')
+
+
 @router.post("", response_model=ProductRead, status_code=201)
-def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
+def create_product(payload: ProductCreate, request: Request, db: Session = Depends(staged_inventory_session)):
+    _validate_master_image(payload.image_url)
+    staged=_stage_remote_image(payload.image_url) if _is_external_url(payload.image_url) else None
+    reserve_staged_write(request,db)
     _validate_product_references(db, payload.category_id, payload.default_location_id)
     if payload.barcode is not None and _barcode_in_use(db, payload.barcode):
         raise HTTPException(409, "A product with this barcode already exists")
@@ -268,28 +304,47 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(409, "A product with this barcode already exists")
     if _is_external_url(product.image_url):
-        product.image_url = _cache_remote_image(product.image_url, product.id)
+        product.image_url = _persist_master_image(staged,product.id)
+    activity_record(db, 'product_added', product=product, after=product_values(product))
     db.commit()
     db.refresh(product)
     return product
 
 
 @router.patch("/{product_id}", response_model=ProductRead)
-def update_product(product_id: int, payload: ProductUpdate, db: Session = Depends(get_db)):
+def update_product(product_id: int, payload: ProductUpdate, request: Request, db: Session = Depends(staged_inventory_session)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     updates = payload.model_dump(exclude_unset=True)
+    if "image_url" in updates and (updates["image_url"] != product.image_url or _is_external_url(updates["image_url"])):
+        _validate_master_image(updates["image_url"])
+    staged=_stage_remote_image(updates['image_url']) if _is_external_url(updates.get('image_url')) else None
+    reserve_staged_write(request,db)
+    product=preconditions.require(db,'product',product_id)
+    before = product_values(product)
     _validate_product_references(db, updates.get("category_id"), updates.get("default_location_id"))
     if "barcode" in updates and updates["barcode"] is not None and _barcode_in_use(
         db, updates["barcode"], exclude_product_id=product_id
     ):
         raise HTTPException(409, "A product with this barcode already exists")
+    if 'quantity_unit' in updates and updates['quantity_unit']!=product.quantity_unit:
+        affected=(db.query(StockEntry.id).filter(StockEntry.product_id==product_id).first()
+                  or db.query(ConsumptionLog.id).filter(ConsumptionLog.product_id==product_id).first()
+                  or db.query(ShoppingListItem.id).filter(ShoppingListItem.product_id==product_id).first()
+                  or any(getattr(product,key) is not None for key in ('low_stock_threshold','target_stock_level','default_consume_amount')))
+        if affected:raise HTTPException(409,'unit_change_has_amounts')
     old_image_url = product.image_url
     for key, value in updates.items():
         setattr(product, key, value)
     if "image_url" in updates and _is_external_url(product.image_url):
-        product.image_url = _cache_remote_image(product.image_url, product_id)
+        product.image_url = _persist_master_image(staged,product_id)
+    after = product_values(product)
+    if old_image_url != product.image_url:
+        before['has_image'] = bool(old_image_url)
+        after.update(has_image=bool(product.image_url), image_changed=True)
+    if before != after:
+        activity_record(db, 'product_updated', product=product, before=before, after=after)
     try:
         db.commit()
     except IntegrityError:
@@ -302,46 +357,7 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     # (silently orphaning a file on disk every time an image_url was pasted
     # or refreshed over an existing local upload).
     if "image_url" in updates and old_image_url != product.image_url:
-        _delete_local_upload(old_image_url)
-    return product
-
-
-@router.post("/{product_id}/image", response_model=ProductRead)
-async def upload_product_image(
-    product_id: int, file: UploadFile = File(...), db: Session = Depends(get_db)
-):
-    """Lets a product get a photo without a barcode match on Open Food Facts
-    (#210) -- previously image_url was only ever set by pasting a URL or by
-    the OFF lookup in barcode.py. Saves under a filename derived from the
-    product id and a random suffix (never the client-supplied filename, which
-    is untrusted input) so re-uploads can't collide and don't overwrite a
-    still-referenced old file before the DB row is updated."""
-    product = db.get(Product, product_id)
-    if not product:
-        raise HTTPException(404, "Product not found")
-    ext = _ALLOWED_IMAGE_TYPES.get(file.content_type)
-    if ext is None:
-        raise HTTPException(415, "Unsupported image type")
-    chunks = bytearray()
-    while chunk := await file.read(65536):
-        chunks.extend(chunk)
-        if len(chunks) > _MAX_IMAGE_BYTES:
-            raise HTTPException(413, "Image too large")
-    contents = bytes(chunks)
-    await run_in_threadpool(validate_image, contents, file.content_type)
-    filename = f"{product_id}-{uuid.uuid4().hex[:12]}{ext}"
-    (UPLOADS_DIR / filename).write_bytes(contents)
-    # A previous upload for this product, if any, is now unreferenced --
-    # clean it up so repeated re-uploads don't silently accumulate orphaned
-    # files on disk. Only ever removes files inside UPLOADS_DIR (never a
-    # pasted external image_url), and only after the new file is safely
-    # written.
-    old_url = product.image_url
-    # Store a URL path; the client resolves it against the configured server.
-    product.image_url = f"/uploads/{filename}"
-    db.commit()
-    _delete_local_upload(old_url)
-    db.refresh(product)
+        pass  # Offline reconciliation preserves legacy references.
     return product
 
 
@@ -352,7 +368,7 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
     /api/barcode/{code} resolves it to this same product instead of falling
     through to the Open Food Facts "create a new product" flow."""
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     # Barcodes are one global namespace (#223): reject a code already claimed
     # by any product's primary barcode (including this product's own) or any
@@ -360,8 +376,11 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
     # to the wrong product.
     if _barcode_in_use(db, payload.code):
         raise HTTPException(409, "A product with this barcode already exists")
+    product.revision+=1
     db.add(ProductBarcode(product_id=product_id, code=payload.code))
     try:
+        activity_record(db, 'product_updated', product=product,
+                        before={'alternate_barcode': None}, after={'alternate_barcode': payload.code})
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -373,7 +392,7 @@ def add_product_barcode(product_id: int, payload: ProductBarcodeCreate, db: Sess
 @router.delete("/{product_id}/barcodes/{code}", response_model=ProductRead)
 def remove_product_barcode(product_id: int, code: str, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     code = normalize_barcode(code) or code
     barcode_row = (
@@ -383,21 +402,24 @@ def remove_product_barcode(product_id: int, code: str, db: Session = Depends(get
     )
     if not barcode_row:
         raise HTTPException(404, "Barcode not found for this product")
+    product.revision+=1
     db.delete(barcode_row)
+    activity_record(db, 'product_updated', product=product,
+                    before={'alternate_barcode': code}, after={'alternate_barcode': None})
     db.commit()
     db.refresh(product)
     return product
 
 
 @router.post("/{product_id}/refresh-from-off")
-async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db)):
+async def refresh_product_from_off(product_id: int, db: Session = Depends(staged_inventory_session)):
     """Re-fetches this product's Open Food Facts listing (bypassing the
     local-DB-first check /api/barcode/{code} does, which would otherwise just
     hand back the same stale local record) so the caller can review and
     apply any changes via the existing PATCH endpoint. Doesn't write
     anything itself."""
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     if not product.barcode:
         raise HTTPException(409, "Product has no barcode to look up")
@@ -407,6 +429,8 @@ async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db
         # Same distinction barcode.py makes: OFF being unreachable is not the
         # same as a genuine "not found" and must not surface as one.
         raise HTTPException(503, {"source": "none", "reason": "off_unreachable"}) from None
+    db.rollback()
+    preconditions.require(db,'product',product_id)
     if not off_product:
         raise HTTPException(404, "Not found on Open Food Facts")
     return off_product
@@ -414,29 +438,34 @@ async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db
 
 @router.post("/{product_id}/merge", response_model=ProductRead)
 def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(get_db)):
-    """Folds `product_id` (the duplicate) into `into_product_id` (the keeper)
-    and deletes it, in one transaction (#333).
+    """Transfer live stock/shopping and aliases between equal-unit products.
 
-    Without this there is no recovery from a duplicate: delete_product refuses
-    while stock exists, so the only way out was deleting every batch by hand
-    -- which writes phantom `spoiled` rows into the consumption log -- and
-    re-entering them against the other product.
-
-    Everything that points at the duplicate is repointed rather than deleted,
-    including its consumption history: unlike delete_product, nothing here is
-    "a product that no longer exists", it's the same physical item under two
-    rows."""
+    Retain the source tombstone, consumption history and archived media with
+    their original lifetime. Both product snapshots are checked atomically.
+    """
     duplicate = db.get(Product, product_id)
     keeper = db.get(Product, payload.into_product_id)
-    if not duplicate or not keeper:
+    if not duplicate or not keeper or duplicate.is_deleted or keeper.is_deleted:
         raise HTTPException(404, "Product not found")
     if duplicate.id == keeper.id:
         raise HTTPException(400, "Cannot merge a product into itself")
 
-    for model in (StockEntry, ConsumptionLog, ShoppingListItem, ProductBarcode):
-        db.query(model).filter(model.product_id == duplicate.id).update(
-            {model.product_id: keeper.id}
-        )
+    preconditions.require(db,'product',keeper.id,[payload.into_product_uuid,payload.into_revision])
+    if duplicate.quantity_unit!=keeper.quantity_unit:raise HTTPException(409,'incompatible_units')
+    activity_record(db, 'product_merged', product=duplicate,
+                    before={'product_id': duplicate.id, 'name': duplicate.name},
+                    after={'product_id': keeper.id, 'name': keeper.name})
+    for entry in db.query(StockEntry).filter(StockEntry.product_id == duplicate.id).all():
+        activity_record(db, 'stock_reassigned', product=keeper, batch_id=entry.id, quantity=entry.amount,
+                        before={'product_id': duplicate.id,'product_uuid':duplicate.product_uuid}, after={'product_id': keeper.id,'product_uuid':keeper.product_uuid, 'product_name': keeper.name})
+    for item in db.query(ShoppingListItem).options(joinedload(ShoppingListItem.product)).filter(ShoppingListItem.product_id == duplicate.id).all():
+        activity_record(db, 'shopping_updated', product=duplicate, shopping_item_id=item.id, quantity=item.amount,
+                        before={'product_id': duplicate.id,'product_uuid':duplicate.product_uuid}, after={'product_id': keeper.id,'product_uuid':keeper.product_uuid, 'product_name': keeper.name})
+
+    for model in (StockEntry, ShoppingListItem, ProductBarcode):
+        values={model.product_id:keeper.id}
+        if model in (StockEntry,ShoppingListItem):values[model.revision]=model.revision+1
+        db.query(model).filter(model.product_id == duplicate.id).update(values)
     # The duplicate's primary code survives as one of the keeper's alternates
     # -- that's the whole point of merging two rows for one physical item:
     # scanning either code afterwards has to resolve to the keeper. Skipped
@@ -449,10 +478,13 @@ def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(
     duplicate.barcode = None
 
     image_url = duplicate.image_url
-    db.delete(duplicate)
+    duplicate.is_deleted=True
+    duplicate.default_location_id=None
+    duplicate.category_id=None
+    keeper.revision+=1
     db.commit()
     # Only after the transaction succeeded -- same ordering as delete_product.
-    _delete_local_upload(image_url)
+    # Legacy originals remain available to protected recovery.
     db.refresh(keeper)
     return keeper
 
@@ -460,7 +492,7 @@ def merge_product(product_id: int, payload: ProductMerge, db: Session = Depends(
 @router.delete("/{product_id}", status_code=204)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.get(Product, product_id)
-    if not product:
+    if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     has_stock = db.query(StockEntry).filter(StockEntry.product_id == product_id).first()
     if has_stock:
@@ -478,20 +510,24 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
         db.query(ShoppingListItem).filter(ShoppingListItem.product_id == product_id).all()
     )
     for item in shopping_items:
+        before = shopping_values(item)
         if item.name is None:
             item.name = product.name
         if item.unit is None:
             item.unit = product.quantity_unit
         item.product_id = None
-    # ConsumptionLog rows reference this product too, but unlike StockEntry
-    # above we don't block the delete on them -- with PRAGMA foreign_keys=ON
-    # (db.py) a leftover row would otherwise turn this into a raw
-    # IntegrityError. Deliberately bulk-delete them instead: waste history
-    # for a product that no longer exists isn't meaningful to keep around.
-    db.query(ConsumptionLog).filter(ConsumptionLog.product_id == product_id).delete()
+        activity_record(db, 'shopping_updated', product=product, shopping_item_id=item.id, name=item.name,
+                        quantity=item.amount, unit=item.unit, before=before, after=shopping_values(item))
+    # Keep a tombstone: consumption, waste, activity and archived media retain
+    # their original lifetime. Ordinary catalog deletion never purges history.
+    activity_record(db, 'product_deleted', product=product, before={'name': product.name})
     image_url = product.image_url
-    db.delete(product)
+    product.is_deleted=True
+    product.default_location_id=None
+    product.category_id=None
+    product.barcode=None
+    product.barcodes.clear()
     db.commit()
     # Same cleanup as upload_product_image's re-upload path -- an uploaded
     # (not pasted-URL) photo has no other referrer once its product is gone.
-    _delete_local_upload(image_url)
+    # Legacy originals remain available to protected recovery.

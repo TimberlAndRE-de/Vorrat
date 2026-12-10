@@ -249,6 +249,36 @@ void main() {
     expect(await key.currentState!.resolve(), isNull);
     expect(reportCount, 0);
   });
+  testWidgets('unchanged initial location never adopts a recycled ID during async loading', (tester) async {
+    final api=FakeApiClient();
+    api.locations[0]=Location(id:1,name:'Replacement',locationUuid:'replacement');
+    final key=GlobalKey<NamedEntityFieldState<Location>>();
+    Location? reported;int reports=0;
+    await tester.pumpWidget(_wrap(api,NamedEntityField<Location>(key:key,initialId:1,initialUuid:'original',
+      label:'Location',clearTooltip:'Clear',load:(api)=>api.listLocations(),create:(api,name)=>api.createLocation(name),
+      errorMessage:(e)=>'$e',onChanged:(row){reports++;reported=row;})));
+    await tester.pumpAndSettle();
+    expect(find.text('Replacement'),findsNothing);
+    await key.currentState!.resolve();
+    expect(reports,0);
+    await tester.enterText(find.byType(TextField),'Replacement');
+    await key.currentState!.resolve();
+    expect(reported?.locationUuid,'replacement');
+  });
+  testWidgets('unchanged initial category name retains captured identity even if replacement name matches', (tester) async {
+    final api=FakeApiClient();
+    api.categories[0]=Category(id:1,name:'Dairy',categoryUuid:'replacement');
+    final key=GlobalKey<NamedEntityFieldState<Category>>();int reports=0;
+    await tester.pumpWidget(_wrap(api,NamedEntityField<Category>(key:key,initialId:1,initialName:'Dairy',initialUuid:'original',
+      label:'Category',clearTooltip:'Clear',load:(api)=>api.listCategories(),create:(api,name)=>api.createCategory(name),
+      errorMessage:(e)=>'$e',onChanged:(row){reports++;})));
+    await tester.pumpAndSettle();
+    await key.currentState!.resolve();
+    expect(reports,0);
+    await tester.tap(find.byTooltip('Clear'));await tester.pumpAndSettle();
+    expect(reports,1);
+  });
+
 }
 
 class _FailingApiClient extends FakeApiClient {

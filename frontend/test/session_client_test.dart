@@ -10,7 +10,7 @@ import 'package:vorrat/state/settings_provider.dart';
 
 void main() {
   test(
-    'native credentials are memory-only and bound to the exact origin',
+    'native in-memory transport state remains bound to the exact origin',
     () async {
       final requests = <http.Request>[];
       final client = SessionClient(
@@ -111,7 +111,7 @@ void main() {
           if (request.url.path == '/api/locations') {
             return http.Response('{"id":1,"name":"Pantry"}', 201);
           }
-          if (request.url.path == '/api/products/1/image') {
+          if (request.url.path == '/api/stock/1/photos') {
             return http.Response(
               '{"id":1,"name":"Rice","quantity_unit":"kg"}',
               200,
@@ -123,7 +123,7 @@ void main() {
       await api.login('admin', 'long-password-for-test');
       await api.createLocation('Pantry');
       await api.importStockCsv('name,amount\nRice,1');
-      await api.uploadProductImage(1, bytes: [1, 2], filename: 'photo.png');
+      await api.uploadBatchPhoto(1, bytes: [1, 2], filename: 'photo.png');
       await api.loadImage('/uploads/photo.png');
       await api.download(api.exportStockCsvUrl());
       for (final request in requests.skip(1)) {

@@ -115,7 +115,7 @@ def test_logout_and_logout_all_revoke_server_side(client):
 def test_expiration_is_enforced_server_side(client, field):
     with auth.AuthSession() as db:
         record = db.scalar(select(auth.Session))
-        setattr(record, field, int(time.time()) - 86400)
+        setattr(record, field, int(time.time()) - settings.auth_session_idle_days * 86400 - 1)
         db.commit()
     assert client.get("/api/products").status_code == 401
 
@@ -276,7 +276,7 @@ def test_csrf_is_bound_to_each_session(client):
     assert client.post("/api/products", json={"name": "allowed"}).status_code == 201
 
 
-def test_idle_timeout_slides_without_extending_absolute_expiry(client):
+def test_only_explicit_activity_slides_idle_expiry(client):
     with auth.AuthSession() as db:
         record = db.scalar(select(auth.Session))
         record.last_seen = int(time.time()) - 120
@@ -284,9 +284,12 @@ def test_idle_timeout_slides_without_extending_absolute_expiry(client):
         db.commit()
     assert client.get("/api/products").status_code == 200
     with auth.AuthSession() as db:
+        assert db.scalar(select(auth.Session)).last_seen < int(time.time()) - 60
+    assert client.post("/api/auth/activity").status_code == 204
+    with auth.AuthSession() as db:
         record = db.scalar(select(auth.Session))
         assert record.last_seen >= int(time.time()) - 5
-        assert record.expires_at == expiry
+        assert record.expires_at >= expiry
 
 
 def test_expired_login_limit_recovers_without_restart(client, monkeypatch):
@@ -359,7 +362,7 @@ def test_local_cli_bootstrap_and_revoke_do_not_print_credentials(tmp_path):
     with sqlite3.connect(database) as db:
         encoded = db.execute("SELECT password_hash FROM users").fetchone()[0]
         assert auth.verify_password(encoded, TEST_PASSWORD)
-        db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?)", ("test-digest", 1, "csrf", 1, 1, 9999999999))
+        db.execute("INSERT INTO sessions (token_hash,user_id,csrf_token,created_at,last_seen,expires_at) VALUES (?, ?, ?, ?, ?, ?)", ("test-digest", 1, "csrf", 1, 1, 9999999999))
     again = subprocess.run(command, input=data, capture_output=True, env=env, timeout=30)
     assert again.returncode != 0
     result = subprocess.run([sys.executable, "-m", "app.auth_admin", "revoke-sessions"], capture_output=True, env=env, timeout=30)

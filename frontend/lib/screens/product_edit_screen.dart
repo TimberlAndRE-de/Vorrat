@@ -1,6 +1,7 @@
+import '../util/numeric_input.dart';
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
+import '../widgets/conflict_review.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -25,6 +26,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   final _locationFieldKey = GlobalKey<NamedEntityFieldState<Location>>();
   int? _categoryId;
+  String? _categoryUuid;
   String? _categoryName;
   late String _quantityUnit;
   late final TextEditingController _bestBeforeDaysController;
@@ -35,10 +37,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   late final TextEditingController _defaultConsumeAmountController;
   late bool _doesNotSpoil;
   int? _selectedLocationId;
+  String? _selectedLocationUuid;
   String? _imageUrl;
   bool _saving = false;
+  bool _showNumberErrors=false;
+  late Product _expectedProduct;
   bool _refreshingFromOff = false;
-  bool _uploadingImage = false;
   late String? _barcode;
   bool _generatingQrLabel = false;
   late List<String> _extraBarcodes;
@@ -54,8 +58,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   void initState() {
     super.initState();
     final p = widget.product;
+    _expectedProduct=p;
     _nameController = TextEditingController(text: p.name);
     _categoryId = p.categoryId;
+    _categoryUuid = p.categoryUuid;
     _categoryName = p.categoryName;
     _quantityUnit = p.quantityUnit;
     _barcode = p.barcode;
@@ -66,19 +72,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       text: p.defaultOpenShelfLifeDays == null ? '' : '${p.defaultOpenShelfLifeDays}',
     );
     _lowStockThresholdController = TextEditingController(
-      text: p.lowStockThreshold == null ? '' : '${p.lowStockThreshold}',
+      text: p.lowStockThreshold == null ? '' : editableNumber(p.lowStockThreshold!),
     );
     _targetStockLevelController = TextEditingController(
-      text: p.targetStockLevel == null ? '' : '${p.targetStockLevel}',
+      text: p.targetStockLevel == null ? '' : editableNumber(p.targetStockLevel!),
     );
     _expiringSoonDaysController = TextEditingController(
       text: p.expiringSoonDays == null ? '' : '${p.expiringSoonDays}',
     );
     _defaultConsumeAmountController = TextEditingController(
-      text: p.defaultConsumeAmount == null ? '' : '${p.defaultConsumeAmount}',
+      text: p.defaultConsumeAmount == null ? '' : editableNumber(p.defaultConsumeAmount!),
     );
     _doesNotSpoil = p.doesNotSpoil;
     _selectedLocationId = p.defaultLocationId;
+    _selectedLocationUuid = p.defaultLocationUuid;
     _imageUrl = p.imageUrl;
     _extraBarcodes = List<String>.from(p.extraBarcodes);
     _newBarcodeController = TextEditingController();
@@ -101,16 +108,18 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// caller's business: the copy takes a new name and no photo.
   Map<String, dynamic> _payload() => {
         'category_id': _categoryId,
+        'category_uuid': _categoryUuid,
         'quantity_unit': _quantityUnit.isEmpty ? 'pcs' : _quantityUnit,
         'default_location_id': _selectedLocationId,
+        'default_location_uuid': _selectedLocationUuid,
         'default_best_before_days':
-            _doesNotSpoil ? null : int.tryParse(_bestBeforeDaysController.text),
-        'default_open_shelf_life_days': int.tryParse(_openShelfLifeDaysController.text),
-        'low_stock_threshold': double.tryParse(_lowStockThresholdController.text),
-        'target_stock_level': double.tryParse(_targetStockLevelController.text),
-        'default_consume_amount': double.tryParse(_defaultConsumeAmountController.text),
+            _doesNotSpoil ? null : parseWholeInput(_bestBeforeDaysController.text),
+        'default_open_shelf_life_days': parseWholeInput(_openShelfLifeDaysController.text),
+        'low_stock_threshold': parseDecimalInput(_lowStockThresholdController.text),
+        'target_stock_level': parseDecimalInput(_targetStockLevelController.text),
+        'default_consume_amount': parseDecimalInput(_defaultConsumeAmountController.text),
         'does_not_spoil': _doesNotSpoil,
-        'expiring_soon_days': int.tryParse(_expiringSoonDaysController.text),
+        'expiring_soon_days': parseWholeInput(_expiringSoonDaysController.text),
       };
 
   /// Creates a second product carrying every default of this one -- unit,
@@ -119,6 +128,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// nine fields ten times. Name, barcode and photo are deliberately not
   /// copied: those are what actually differ between the copies.
   Future<void> _duplicate() async {
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_lowStockThresholdController.text,numberL10n,optional:true)!=null || decimalInputError(_targetStockLevelController.text,numberL10n,optional:true)!=null || decimalInputError(_defaultConsumeAmountController.text,numberL10n,optional:true)!=null || (!_doesNotSpoil && wholeInputError(_bestBeforeDaysController.text,numberL10n,optional:true,allowZero:true)!=null) || wholeInputError(_openShelfLifeDaysController.text,numberL10n,optional:true,allowZero:true)!=null || wholeInputError(_expiringSoonDaysController.text,numberL10n,optional:true)!=null)return;
+
     final l10n = AppLocalizations.of(context)!;
     final name = await promptValidated<String>(
       context,
@@ -152,6 +166,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   }
 
   Future<void> _save() async {
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_lowStockThresholdController.text,numberL10n,optional:true)!=null || decimalInputError(_targetStockLevelController.text,numberL10n,optional:true)!=null || decimalInputError(_defaultConsumeAmountController.text,numberL10n,optional:true)!=null || (!_doesNotSpoil && wholeInputError(_bestBeforeDaysController.text,numberL10n,optional:true,allowZero:true)!=null) || wholeInputError(_openShelfLifeDaysController.text,numberL10n,optional:true,allowZero:true)!=null || wholeInputError(_expiringSoonDaysController.text,numberL10n,optional:true)!=null)return;
+
     setState(() => _saving = true);
     // Force-resolve whatever's currently typed first -- tapping Save right
     // after typing a brand-new category would otherwise race the field's
@@ -165,11 +184,17 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       await api.updateProduct(widget.product.id, {
         'name': _nameController.text,
         ..._payload(),
-        'image_url': _imageUrl,
-      });
+        if (_imageUrl != widget.product.imageUrl) 'image_url': _imageUrl,
+      },expected:_expectedProduct);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted){
+        final reviewed=await reviewConflict<Product>(context,e,()=>api.getProduct(_expectedProduct.id),
+          (row)=>row.productUuid==_expectedProduct.productUuid && row.quantityUnit==_expectedProduct.quantityUnit,
+          (row)=>'${row.name}\n${row.quantityUnit}\n${row.lowStockThreshold ?? ""}\n${row.targetStockLevel ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedProduct=reviewed);
+      }
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(
@@ -185,7 +210,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _refreshingFromOff = true);
     final api = context.read<ApiClient>();
     try {
-      final data = await api.refreshProductFromOff(widget.product.id);
+      final data = await api.refreshProductFromOff(widget.product.id,expected:_expectedProduct);
       if (!mounted) return;
       final offCategory = data['category'] as String?;
       if (offCategory != null) {
@@ -214,37 +239,6 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     }
   }
 
-  /// Uploads a camera/gallery photo (#210) as this product's image -- the
-  /// only way to give a manually-added, barcode-less product a picture,
-  /// since until now image_url was only ever set by pasting a URL or by the
-  /// Open Food Facts lookup. Uploads immediately (unlike the other fields on
-  /// this screen, which wait for Save) so the preview updates right away and
-  /// a picked-but-never-saved photo isn't silently lost.
-  Future<void> _pickImage(ImageSource source) async {
-    final picked = await ImagePicker().pickImage(source: source, imageQuality: 85);
-    if (picked == null || !mounted) return;
-    setState(() => _uploadingImage = true);
-    final api = context.read<ApiClient>();
-    try {
-      final bytes = await picked.readAsBytes();
-      final updated = await api.uploadProductImage(
-        widget.product.id,
-        bytes: bytes,
-        filename: picked.name,
-      );
-      if (!mounted) return;
-      setState(() => _imageUrl = updated.imageUrl);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.couldNotUploadImage('$e'))));
-      }
-    } finally {
-      if (mounted) setState(() => _uploadingImage = false);
-    }
-  }
-
   /// Barcode-less products (bulk items, homemade jars) get a synthetic
   /// `VORRAT-<id>` code written to the normal barcode field via the
   /// existing PATCH endpoint (#105) -- id-derived, so it can never collide
@@ -257,9 +251,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       final updated = await api.updateProduct(widget.product.id, {
         'barcode': 'VORRAT-${widget.product.id}',
-      });
+      },expected:_expectedProduct);
       if (!mounted) return;
-      setState(() => _barcode = updated.barcode);
+      setState(() { _barcode = updated.barcode; _expectedProduct=updated; });
       await _showQrLabelDialog();
     } catch (e) {
       if (mounted) {
@@ -313,10 +307,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _barcodeBusy = true);
     final api = context.read<ApiClient>();
     try {
-      final updated = await api.addProductBarcode(widget.product.id, code);
+      final updated = await api.addProductBarcode(widget.product.id, code,expected:_expectedProduct);
       if (!mounted) return;
       setState(() {
         _extraBarcodes = updated.extraBarcodes;
+        _expectedProduct=updated;
         _newBarcodeController.clear();
       });
     } catch (e) {
@@ -335,9 +330,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _barcodeBusy = true);
     final api = context.read<ApiClient>();
     try {
-      final updated = await api.removeProductBarcode(widget.product.id, code);
+      final updated = await api.removeProductBarcode(widget.product.id, code,expected:_expectedProduct);
       if (!mounted) return;
-      setState(() => _extraBarcodes = updated.extraBarcodes);
+      setState(() { _extraBarcodes = updated.extraBarcodes; _expectedProduct=updated; });
     } catch (e) {
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;
@@ -394,30 +389,6 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: _uploadingImage
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.photo_camera),
-                  tooltip: l10n.takePhotoTooltip,
-                  onPressed: _uploadingImage ? null : () => _pickImage(ImageSource.camera),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.photo_library),
-                  tooltip: l10n.choosePhotoTooltip,
-                  onPressed: _uploadingImage ? null : () => _pickImage(ImageSource.gallery),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
           if (_barcode != null) ...[
             Text(l10n.barcodeLabel(_barcode!)),
             const SizedBox(height: 12),
@@ -467,6 +438,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           NamedEntityField<Category>(
             key: _categoryFieldKey,
             initialName: _categoryName,
+            initialId: _categoryId,
+            initialUuid: _categoryUuid,
             label: l10n.categoryLabel,
             clearTooltip: l10n.clearCategoryTooltip,
             load: (api) => api.listCategories(),
@@ -474,6 +447,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             errorMessage: (e) => l10n.couldNotAddCategory('$e'),
             onChanged: (category) => setState(() {
               _categoryId = category?.id;
+              _categoryUuid = category?.categoryUuid;
               _categoryName = category?.name;
             }),
           ),
@@ -490,12 +464,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           NamedEntityField<Location>(
             key: _locationFieldKey,
             initialId: _selectedLocationId,
+            initialUuid: _selectedLocationUuid,
             label: l10n.defaultLocationLabel,
             clearTooltip: l10n.clearLocationTooltip,
             load: (api) => api.listLocations(),
             create: (api, name) => api.createLocation(name),
             errorMessage: (e) => l10n.couldNotAddLocation('$e'),
-            onChanged: (location) => setState(() => _selectedLocationId = location?.id),
+            onChanged: (location) => setState(() { _selectedLocationId = location?.id; _selectedLocationUuid = location?.locationUuid; }),
           ),
           const SizedBox(height: 12),
           SwitchListTile(
@@ -508,7 +483,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _expiringSoonDaysController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? wholeInputError(_expiringSoonDaysController.text,l10n,optional:true):null,
               labelText: l10n.expiringSoonDaysOverrideLabel,
               hintText: l10n.expiringSoonDaysOverrideHint,
             ),
@@ -517,8 +495,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _bestBeforeDaysController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             enabled: !_doesNotSpoil,
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? wholeInputError(_bestBeforeDaysController.text,l10n,optional:true,allowZero:true):null,
               labelText: l10n.defaultBestBeforeDaysLabel,
               hintText: l10n.defaultBestBeforeDaysHint,
             ),
@@ -527,7 +508,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _openShelfLifeDaysController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? wholeInputError(_openShelfLifeDaysController.text,l10n,optional:true,allowZero:true):null,
               labelText: l10n.openShelfLifeLabel,
               hintText: l10n.openShelfLifeHint,
             ),
@@ -536,7 +520,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _lowStockThresholdController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_lowStockThresholdController.text,l10n,optional:true):null,
               labelText: l10n.lowStockThresholdLabel,
               hintText: l10n.lowStockThresholdHint,
             ),
@@ -545,7 +532,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _targetStockLevelController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_targetStockLevelController.text,l10n,optional:true):null,
               labelText: l10n.targetStockLevelLabel,
               hintText: l10n.targetStockLevelHint,
             ),
@@ -554,7 +544,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _defaultConsumeAmountController,
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
             decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_defaultConsumeAmountController.text,l10n,optional:true):null,
               labelText: l10n.defaultConsumeAmountLabel,
               hintText: l10n.defaultConsumeAmountHint,
             ),

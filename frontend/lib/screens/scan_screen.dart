@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -39,6 +40,7 @@ class ScanScreen extends StatefulWidget {
 bool isPlausibleBarcode(String value, [BarcodeFormat? format]) {
   final trimmed = value.trim();
   if (trimmed.isEmpty) return false;
+  if(isGs1Code(trimmed)) return trimmed.length<=512;
   switch (format) {
     case BarcodeFormat.ean13:
       return RegExp(r'^\d{13}$').hasMatch(trimmed);
@@ -74,12 +76,26 @@ class _ScanScreenState extends State<ScanScreen> {
   bool _handling = false;
   String? _lastRejected;
   ScanMode _mode = ScanMode.add;
+  String? _lastCameraKey;
+  DateTime? _lastCameraAt;
+  late final MobileScannerController _scanner;
+  @override
+  void initState() {
+    super.initState();
+    _scanner = MobileScannerController(returnImage: context.read<ApiClient>().settings.retainScanPhotos);
+  }
+  @override
+  void dispose() { _scanner.dispose(); super.dispose(); }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_handling) return;
     final barcode = capture.barcodes.firstOrNull;
-    final code = barcode?.rawValue;
+    var code = barcode?.rawValue;
     if (code == null) return;
+    if(!isGs1Code(code) && code.startsWith('01') && code.contains('\u001d') &&
+        {BarcodeFormat.dataMatrix,BarcodeFormat.code128}.contains(barcode!.format)) {
+      code=(barcode.format==BarcodeFormat.dataMatrix?']d2':']C1')+code;
+    }
 
     if (!isPlausibleBarcode(code, barcode!.format)) {
       // onDetect fires on every camera frame while the same (bad) value is
@@ -94,7 +110,10 @@ class _ScanScreenState extends State<ScanScreen> {
       return;
     }
     _lastRejected = null;
-    await _lookUp(code);
+    final key='${_mode.name}:$code',now=DateTime.now();
+    if(key==_lastCameraKey && _lastCameraAt!=null && now.difference(_lastCameraAt!)<const Duration(seconds:2))return;
+    _lastCameraKey=key;_lastCameraAt=now;
+    await _lookUp(code, frame: _mode == ScanMode.add && context.read<ApiClient>().settings.retainScanPhotos ? capture.image : null);
   }
 
   Future<void> _enterManually() async {
@@ -135,17 +154,18 @@ class _ScanScreenState extends State<ScanScreen> {
     if (code != null) await _lookUp(code);
   }
 
-  Future<void> _lookUp(String code) async {
+  Future<void> _lookUp(String code, {Uint8List? frame}) async {
     if (_handling) return;
     setState(() => _handling = true);
     final api = context.read<ApiClient>();
     final queue = context.read<ScanQueue>();
     final history = context.read<ScanHistory>();
+    final identity = api.identityVersion;
     try {
       final result = await api.lookupBarcode(code);
-      if (!mounted) return;
+      if (!mounted || identity != api.identityVersion) return;
       final name = result.localProduct?.name ?? result.prefill?.name;
-      if (name != null) await history.add(code, name);
+      if (name != null) await history.add(result.canonicalBarcode??code, name);
       if (!mounted) return;
       if (_mode == ScanMode.add) {
         final existing = result.localProduct;
@@ -156,7 +176,7 @@ class _ScanScreenState extends State<ScanScreen> {
           // out for someone unloading a full grocery haul. Unknown barcodes
           // still need the full ProductDetailScreen form below, since there's
           // a whole product to create first.
-          final added = await AddBatchSheet.show(context, existing);
+          final added = await AddBatchSheet.show(context, existing, scanFrame: frame, dateCandidates:result.dateCandidates,lot:result.lot);
           if (!mounted) return;
           if (added == true) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -165,23 +185,26 @@ class _ScanScreenState extends State<ScanScreen> {
           }
         } else {
           await Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: code, prefill: result.prefill)),
+            MaterialPageRoute(builder: (_) => ProductDetailScreen(barcode: result.canonicalBarcode??code, prefill: result.prefill, scanFrame: frame,dateCandidates:result.dateCandidates,lot:result.lot)),
           );
         }
       } else {
         await _actOnScan(api, result);
       }
     } on http.ClientException catch (_) {
+      if (!mounted || identity != api.identityVersion) return;
       // A connection-level failure (package:http wraps SocketException into
       // this on IO platforms too, see ClientException docs) -- worth queuing
       // for later rather than just failing, unlike a real API error below.
       await queue.add(code);
+      if (frame != null && mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.scanPhotoNotQueued))); }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(AppLocalizations.of(context)!.savedForLater(queue.length))),
       );
     } on ApiException catch (e) {
       if (e.statusCode == 503) {
+        if (!mounted || identity != api.identityVersion) return;
         // The backend reached us fine, but couldn't reach/answer from Open
         // Food Facts (network outage on the server side, see #260) -- a
         // transient failure just like the connection-level one above, and
@@ -189,6 +212,7 @@ class _ScanScreenState extends State<ScanScreen> {
         // rather than the raw-exception message below or being treated as
         // a genuine "not found".
         await queue.add(code);
+        if (frame != null && mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.scanPhotoNotQueued))); }
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -197,7 +221,8 @@ class _ScanScreenState extends State<ScanScreen> {
         );
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)!.lookupFailed('$e'))),
+          SnackBar(content: Text(e.body.contains('invalid_gs1') || e.body.contains('ambiguous_barcode')
+            ? AppLocalizations.of(context)!.smartBarcodeFailure : AppLocalizations.of(context)!.lookupFailed('$e'))),
         );
       }
     } catch (e) {
@@ -245,7 +270,7 @@ class _ScanScreenState extends State<ScanScreen> {
           ).showSnackBar(SnackBar(content: Text(l10n.nothingToActOn)));
           return;
         }
-        await stock.markOpened(unopened.first.id);
+        await stock.markOpened(unopened.first.id,expected:unopened.first);
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,
@@ -260,14 +285,14 @@ class _ScanScreenState extends State<ScanScreen> {
         final opened = batches.where((b) => b.openedAt != null);
         final toConsume = opened.isNotEmpty ? opened.first : batch;
         final usedAmount = _scanAmount(product, toConsume);
-        await stock.consume(toConsume.id, usedAmount, reason: 'used');
+        await stock.consume(toConsume.id, usedAmount, reason: 'used',expected:toConsume);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.scannedUsedAmount(product.name, _amountLabel(product, usedAmount)))),
         );
       case ScanMode.discard:
         final discardedAmount = _scanAmount(product, batch);
-        await stock.consume(batch.id, discardedAmount, reason: 'spoiled');
+        await stock.consume(batch.id, discardedAmount, reason: 'spoiled',expected:batch);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -352,10 +377,12 @@ class _ScanScreenState extends State<ScanScreen> {
               },
             ),
           ),
+          if (context.watch<ApiClient>().settings.retainScanPhotos) Padding(padding: const EdgeInsets.all(8), child: Text(l10n.retainScanPhotoHint)),
           Expanded(
             child: Stack(
               children: [
                 MobileScanner(
+                  controller: _scanner,
                   onDetect: _onDetect,
                   errorBuilder: (context, error) =>
                       Center(child: Text(_cameraErrorMessage(l10n, error))),

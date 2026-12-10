@@ -24,6 +24,21 @@ abstract class PersistedList<T> extends ChangeNotifier {
   final Map<String, dynamic> Function(T entry) _toJson;
 
   List<T> _entries = [];
+  String? _identity;
+  bool _scoped = false;
+  int _generation = 0;
+  String get _key => _scoped ? '$_prefsKey:$_identity' : _prefsKey;
+
+  /// Unattributed legacy caches are never shown to a newly validated identity.
+  /// Keep old keys untouched; separate server/account namespaces survive restart.
+  Future<void> selectIdentity(String? identity) async {
+    if (_scoped && identity == _identity) return;
+    _scoped = true;
+    _identity = identity;
+    _generation++;
+    _entries = [];
+    if (identity != null) await load();
+  }
 
   List<T> get entries => List.unmodifiable(_entries);
 
@@ -39,15 +54,20 @@ abstract class PersistedList<T> extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    final generation = _generation;
+    final key = _key;
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_prefsKey);
+    if (generation != _generation) return;
+    final raw = prefs.getString(key);
     if (raw == null) return;
     _entries = (jsonDecode(raw) as List).map((e) => _fromJson(e)).toList();
     notifyListeners();
   }
 
   Future<void> _save() async {
+    final key = _key;
+    final data = jsonEncode(_entries.map(_toJson).toList());
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKey, jsonEncode(_entries.map(_toJson).toList()));
+    await prefs.setString(key, data);
   }
 }

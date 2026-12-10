@@ -242,11 +242,16 @@ def test_proxy_https_login_and_source_ip_throttling(client, monkeypatch):
 
 def test_image_validation_limits_cache_and_symlinks(client, tmp_path):
     product = client.post('/api/products', json={'name': 'Photo'}).json()
-    path = f"/api/products/{product['id']}/image"
+    entry = client.post('/api/stock', json={'product_id': product['id'], 'amount': 1}).json()
+    path = f"/api/stock/{entry['id']}/photos"
     for body, mime in [(b'<html>active content</html>', 'image/png'), (PNG_BYTES, 'image/jpeg'), (PNG_BYTES[:24], 'image/png')]:
         assert client.post(path, files={'file': ('bad.png', body, mime)}).status_code == 415
     result = client.post(path, files={'file': ('photo.png', PNG_BYTES, 'image/png')})
-    url = result.json()['image_url']
+    assert result.status_code == 201
+    assert client.get(result.json()['url']).status_code == 200
+    # Preserve the raw legacy-media HEAD/Range/cache/symlink regression too.
+    (tmp_path / 'uploads/photo.png').write_bytes(PNG_BYTES)
+    url = '/uploads/photo.png'
     photo = client.get(url)
     assert photo.content == PNG_BYTES and photo.headers['content-type'] == 'image/png'
     assert photo.headers['x-content-type-options'] == 'nosniff'
@@ -265,13 +270,14 @@ def test_image_validation_limits_cache_and_symlinks(client, tmp_path):
 def test_decompression_and_animation_budgets(client, monkeypatch):
     from app import media
     product = client.post('/api/products', json={'name': 'Budget'}).json()
+    entry = client.post('/api/stock', json={'product_id': product['id'], 'amount': 1}).json()
     monkeypatch.setattr(media, 'MAX_PIXELS', 3)
-    assert client.post(f"/api/products/{product['id']}/image", files={'file': ('photo.png', PNG_BYTES, 'image/png')}).status_code == 415
+    assert client.post(f"/api/stock/{entry['id']}/photos", files={'file': ('photo.png', PNG_BYTES, 'image/png')}).status_code == 415
     monkeypatch.setattr(media, 'MAX_PIXELS', 1000)
     monkeypatch.setattr(media, 'MAX_FRAMES', 1)
     stream = io.BytesIO()
     Image.new('RGB', (2, 2), 'red').save(stream, format='GIF', save_all=True, append_images=[Image.new('RGB', (2, 2), 'blue')])
-    assert client.post(f"/api/products/{product['id']}/image", files={'file': ('photo.gif', stream.getvalue(), 'image/gif')}).status_code == 415
+    assert client.post(f"/api/stock/{entry['id']}/photos", files={'file': ('photo.gif', stream.getvalue(), 'image/gif')}).status_code == 415
 
 
 def test_request_limits_apply_before_parsing_even_without_content_length(client):
@@ -292,7 +298,7 @@ def test_identity_v1_upgrade_is_versioned_and_preserves_sessions(client):
     with auth.AuthSession() as db:
         assert users == [(u.id, u.username, u.password_hash) for u in db.scalars(select(auth.User))]
         assert sessions == list(db.scalars(select(auth.Session.token_hash)))
-        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 2
+        assert db.scalar(text('SELECT version FROM auth_schema_version')) == 5
     assert client.get('/api/auth/session').status_code == 200
     with auth.auth_engine.begin() as connection:
         connection.exec_driver_sql('UPDATE auth_schema_version SET version=999')
@@ -351,6 +357,8 @@ def test_every_existing_api_method_has_an_explicit_policy():
     schema = app.openapi()
     for path, operations in schema['paths'].items():
         sample = path.replace('{product_id}', '1').replace('{entry_id}', '1').replace('{category_id}', '1').replace('{location_id}', '1').replace('{item_id}', '1').replace('{user_id}', '1').replace('{token_id}', '1').replace('{log_id}', '1').replace('{code}', '111').replace('{filename}', 'fixture.png')
+        sample = sample.replace('{stock_id}', '1').replace('{photo_id}', 'a'*32).replace('{legacy_id}', 'legacy-1')
+        sample = sample.replace('{event_id}', 'b'*32)
         for method in operations:
             if method in {'get', 'post', 'patch', 'delete', 'head'}:
                 assert policy(sample, method.upper()) is not None, (method, path)

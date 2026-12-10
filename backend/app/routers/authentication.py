@@ -33,6 +33,7 @@ class UpdateUser(BaseModel):
     is_admin: bool | None = None
     is_active: bool | None = None
     password: str | None = Field(default=None, min_length=15, max_length=128)
+    username: str | None = Field(default=None, min_length=3, max_length=64)
 
 
 def _actor(db, request, *, admin=False):
@@ -42,7 +43,7 @@ def _actor(db, request, *, admin=False):
     if not user or not user.is_active:
         raise HTTPException(401, "authentication_required")
     record = db.get(auth.Session, request.state.identity["session_hash"])
-    if not record or record.expires_at <= int(time.time()):
+    if not record or auth.session_expired(record, int(time.time())):
         raise HTTPException(401, "authentication_required")
     if admin and not user.is_admin:
         raise HTTPException(403, "administrator_required")
@@ -75,14 +76,36 @@ def login(body: Credentials, request: Request, response: Response):
             user.password_hash = auth.password_hash(body.password)
         token, record = auth.new_session(db, user, request.cookies.get(auth.cookie_name()))
         db.commit()
-        response.set_cookie(auth.cookie_name(), token, httponly=True, secure=settings.auth_cookie_secure,
-                            samesite="strict", path="/", max_age=settings.auth_session_hours * 3600)
+        auth.set_session_cookie(response, token, record)
         return {"user": auth.public_user(user), "csrf_token": record.csrf_token}
 
 
 @router.get("/session")
 def session(request: Request):
     return {key: request.state.identity[key] for key in ("user", "csrf_token")}
+
+
+@router.post("/activity", status_code=204)
+def activity(request: Request, response: Response):
+    # Explicit foreground interaction only. Authentication probes, polling,
+    # health/static/media reads and automatic refreshes never renew sessions.
+    now = int(time.time())
+    with auth.AuthSession() as db:
+        _actor(db, request)
+        record = db.get(auth.Session, request.state.identity["session_hash"])
+        if record and record.persistent and record.last_seen > now - settings.auth_session_renew_seconds:
+            return
+    with auth.AuthSession() as db:
+        auth.begin_write(db)
+        _actor(db, request)  # Recheck after the lock; never recreate revoked rows.
+        record = db.get(auth.Session, request.state.identity["session_hash"])
+        if not record.persistent or record.last_seen <= now - settings.auth_session_renew_seconds:
+            record.persistent = True
+            record.last_seen = now
+            record.expires_at = now + settings.auth_session_idle_days * 86400
+            db.execute(delete(auth.Session).where(auth.Session.expires_at <= now))
+            db.commit()
+            auth.set_session_cookie(response, request.cookies[auth.cookie_name()], record, now)
 
 
 @router.post("/logout", status_code=204)
@@ -158,6 +181,11 @@ def update_user(user_id: int, body: UpdateUser, request: Request):
             raise HTTPException(404, "user_not_found")
         if body.is_admin is False or body.is_active is False:
             _protect_last_admin(db, user)
+        if body.username is not None:
+            name = auth.username(body.username)
+            if db.scalar(select(auth.User.id).where(auth.User.username == name, auth.User.id != user_id)):
+                raise HTTPException(409, "username_exists")
+            user.username = name
         for field in ("is_admin", "is_active"):
             value = getattr(body, field)
             if value is not None:
@@ -182,5 +210,7 @@ def delete_user(user_id: int, request: Request):
         _protect_last_admin(db, user)
         integrations.revoke_user_tokens(db, user_id)
         db.execute(delete(auth.Session).where(auth.Session.user_id == user_id))
+        db.execute(delete(auth.PersonalPreferences).where(auth.PersonalPreferences.account_id == user.account_id))
+        db.execute(delete(auth.NotificationPreferences).where(auth.NotificationPreferences.account_id == user.account_id))
         db.delete(user)
         db.commit()

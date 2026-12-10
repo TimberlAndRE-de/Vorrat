@@ -1,5 +1,6 @@
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/date_assistance.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart';
@@ -13,6 +14,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/stock_item_actions.dart';
 import '../widgets/undo_snackbar.dart';
 import 'product_edit_screen.dart';
+import 'batch_photos_screen.dart';
 
 // Above this width the three icon+label action buttons are guaranteed to fit
 // one line even for the widest (German) labels -- measured worst case ~625;
@@ -81,7 +83,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
   Future<bool> _consume(StockItem item, double amount, String reason) async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      final logId = await context.read<ApiClient>().consumeStock(item.id, amount, reason: reason);
+      final logId = await context.read<ApiClient>().consumeStock(item.id, amount, reason: reason,expected:item);
       await _refresh();
       if (mounted) await context.read<StockProvider>().refresh();
       if (mounted) _showUndoConsumeSnackBar(item, reason, logId);
@@ -134,14 +136,14 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
       ),
     );
     if (confirmed != true || !mounted) return false;
-    await context.read<ApiClient>().deleteStock(item.id);
+    await context.read<ApiClient>().deleteStock(item.id,expected:item);
     await _refresh();
     if (mounted) await context.read<StockProvider>().refresh();
     return true;
   }
 
   Future<void> _markOpened(StockItem item) async {
-    await context.read<StockProvider>().markOpened(item.id);
+    await context.read<StockProvider>().markOpened(item.id,expected:item);
     await _refresh();
   }
 
@@ -317,7 +319,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
                     // best-before date gets its real countdown instead of
                     // falling back to a plain "OK" here.
                     soonest.effectiveExpiryDate != null
-                        ? relativeLabel(context, soonest.effectiveExpiryDate!, RelativeDateKind.expiry)
+                        ? '${dateKindLabel(l10n,soonest.effectiveExpiryDate!=soonest.bestBeforeDate?"opened_shelf_life":soonest.expiryKind)}: ${relativeLabel(context, soonest.effectiveExpiryDate!, RelativeDateKind.expiry)}'
                         : l10n.statusOk,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: color),
                   ),
@@ -405,10 +407,14 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
     return StockItemActions(
       key: ValueKey(item.id),
       leading: statusDot(context, item.status),
-      title: Text(formatAmount(item.amount)),
+      title: Row(children: [Expanded(child: Text(formatAmount(item.amount))),
+        IconButton(tooltip: l10n.batchPhotos, icon: const Icon(Icons.photo_library_outlined),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => BatchPhotosScreen(stockId: item.id, productId: widget.productId, batchUuid: item.batchUuid, productUuid: item.productUuid)))),
+      ]),
       subtitle: Text([
         if (item.locationName != null) item.locationName!,
-        if (item.bestBeforeDate != null) l10n.bbdLabel(item.bestBeforeDate!.toIso8601String().split('T').first),
+        if (item.bestBeforeDate != null) '${dateKindLabel(l10n,item.expiryKind)}: ${item.bestBeforeDate!.toIso8601String().split('T').first}',
+        if(item.effectiveExpiryDate!=null && item.effectiveExpiryDate!=item.bestBeforeDate) '${l10n.smartOpenedShelfLife}: ${item.effectiveExpiryDate!.toIso8601String().split('T').first}',
       ].join(' · ')),
       amount: item.amount,
       productName: widget.productName,

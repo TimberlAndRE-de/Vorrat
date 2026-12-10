@@ -34,25 +34,34 @@ echo "== anonymous access and cross-origin requests are denied =="
 echo "== uploads: an uploaded photo is actually served back off disk =="
 # Smallest possible valid PNG (1x1), decoded from a literal base64 blob so
 # this has no dependency on an external fixture file.
-PRODUCT_ID=$(curl -sf -X POST "$BASE/api/products" \
+PRODUCT=$(curl -sf -X POST "$BASE/api/products" \
   -H 'content-type: application/json' \
-  -d '{"name": "Smoke Upload Test"}' | jq -r .id)
+  -d '{"name": "Smoke Upload Test"}')
+PRODUCT_ID=$(printf '%s' "$PRODUCT" | jq -r .id)
 base64 -d > "$IMAGE_FILE" <<'PNG'
 iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP4z8AARwgWXg4ArpMP8aaUSCMAAAAASUVORK5CYII=
 PNG
-IMAGE_URL=$(curl -sf -X POST "$BASE/api/products/$PRODUCT_ID/image" \
-  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .image_url)
+STOCK_BODY=$(printf '%s' "$PRODUCT" | jq '{product_id:.id,product_uuid:.product_uuid,product_revision:.revision,amount:1}')
+STOCK=$(curl -sf -X POST "$BASE/api/stock" -H 'content-type: application/json' -d "$STOCK_BODY")
+STOCK_ID=$(printf '%s' "$STOCK" | jq -r .id)
+BATCH_UUID=$(printf '%s' "$STOCK" | jq -r .batch_uuid)
+IMAGE_URL=$(curl -sf -X POST "$BASE/api/stock/$STOCK_ID/photos" -H "X-Vorrat-Batch: $BATCH_UUID" \
+  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .url)
 case "$IMAGE_URL" in
-  /uploads/*) : ;;
-  *) fail "expected image_url under /uploads/, got $IMAGE_URL" ;;
+  /api/batch-photos/*/image) : ;;
+  *) fail "expected protected batch image, got $IMAGE_URL" ;;
 esac
 STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
 [ "$STATUS" = "200" ] || fail "expected 200 fetching the uploaded image, got $STATUS"
 
-echo "== uploads: replacing the photo unmounts the old path (expect 404) =="
-SECOND_IMAGE_URL=$(curl -sf -X POST "$BASE/api/products/$PRODUCT_ID/image" \
-  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .image_url)
+echo "== uploads: independent photos and explicit removal =="
+SECOND_IMAGE_URL=$(curl -sf -X POST "$BASE/api/stock/$STOCK_ID/photos" -H "X-Vorrat-Batch: $BATCH_UUID" \
+  -F "file=@$IMAGE_FILE;type=image/png" | jq -r .url)
 [ "$SECOND_IMAGE_URL" != "$IMAGE_URL" ] || fail "expected a new filename on re-upload"
+STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
+[ "$STATUS" = "200" ] || fail "new upload overwrote existing batch photo"
+PHOTO_ID=$(printf '%s' "$IMAGE_URL" | cut -d/ -f4)
+curl -sf -X DELETE "$BASE/api/stock/$STOCK_ID/photos/$PHOTO_ID" -H "X-Vorrat-Batch: $BATCH_UUID"
 STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$IMAGE_URL")
 [ "$STATUS" = "404" ] || fail "expected 404 for the replaced upload's old path, got $STATUS"
 rm -f "$IMAGE_FILE"
@@ -69,6 +78,7 @@ for payload in \
   '{"product_id": '"$PRODUCT_ID"', "amount": "NaN"}' \
   '{"product_id": '"$PRODUCT_ID"', "amount": 1.5, "price": "-Infinity"}'
 do
+  payload=$(jq -cn --argjson product "$PRODUCT" --argjson values "$payload" '$values+{product_uuid:$product.product_uuid,product_revision:$product.revision}')
   STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/stock" \
     -H 'content-type: application/json' -d "$payload")
   [ "$STATUS" = "422" ] || fail "expected 422 for non-finite payload $payload, got $STATUS"

@@ -9,16 +9,17 @@ def test_read_settings_seeds_from_env_default(client):
     assert response.json() == {
         "expiring_soon_days": env_settings.expiring_soon_days,
         "currency": "EUR",
+        "notifications_enabled": False,
     }
 
 
 def test_update_settings_persists_and_is_read_back(client):
     response = client.patch("/api/settings", json={"expiring_soon_days": 7})
     assert response.status_code == 200
-    assert response.json() == {"expiring_soon_days": 7, "currency": "EUR"}
+    assert response.json() == {"expiring_soon_days": 7, "currency": "EUR", "notifications_enabled": False}
 
     response = client.get("/api/settings")
-    assert response.json() == {"expiring_soon_days": 7, "currency": "EUR"}
+    assert response.json() == {"expiring_soon_days": 7, "currency": "EUR", "notifications_enabled": False}
 
 
 def test_update_settings_leaves_omitted_fields_alone(client):
@@ -29,7 +30,7 @@ def test_update_settings_leaves_omitted_fields_alone(client):
 
     assert response.status_code == 200
     # Codes are stored uppercased, so "gbp" and "GBP" are the same setting.
-    assert response.json() == {"expiring_soon_days": 7, "currency": "GBP"}
+    assert response.json() == {"expiring_soon_days": 7, "currency": "GBP", "notifications_enabled": False}
 
 
 def test_update_settings_rejects_a_non_iso_currency(client):

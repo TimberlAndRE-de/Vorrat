@@ -54,7 +54,7 @@ print(json.dumps({str(p.relative_to('/data')): hashlib.sha256(p.read_bytes()).he
         docker("run", "-d", "--name", container, "--network", "none", "-e", "AUTH_COOKIE_SECURE=false",
                "-v", source + ":/data", image)
         setup = """
-import httpx,json,sys,time
+import httpx,json,sys,time,hashlib
 from pathlib import Path
 password=json.load(sys.stdin)['password']
 with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
@@ -67,20 +67,71 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     r=c.post('/api/auth/login',json={'username':'recovery-admin','password':password}); assert r.status_code==200
     c.headers['X-CSRF-Token']=r.json()['csrf_token']
     r=c.post('/api/auth/users',json={'username':'recovery-member','password':password,'is_admin':False}); assert r.status_code==201
-    r=c.post('/api/auth/tokens',json={'name':'Recovery n8n','scopes':['inventory:read','expiry:read'],'expires_at':int(time.time())+86400}); assert r.status_code==201
+    r=c.post('/api/auth/tokens',json={'name':'Recovery n8n','scopes':['inventory:read','expiry:read','notifications:read','notifications:ack'],'expires_at':int(time.time())+86400}); assert r.status_code==201
     token=r.json()['secret']
     with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as integration:
         assert integration.get('/api/products',headers={'Authorization':'Bearer '+token}).status_code==200
     assert c.get('/uploads/fixture.png').status_code==200
     assert c.get('/api/stock/export.csv').status_code==200
+    assert c.post('/api/shopping-list',json={'name':'Recovery activity fixture','amount':2}).status_code==201
+    assert c.patch('/api/auth/preferences',json={'language':'de','view':'grouped'}).status_code==200
+    assert c.patch('/api/auth/notification-preferences',json={'enabled':True}).status_code==200
+    first=c.get('/api/stock').json()[0]
+    parent=c.get('/api/products/'+str(first['product_id'])).json()
+    second=c.post('/api/stock',json={'product_id':parent['id'],'product_uuid':parent['product_uuid'],'product_revision':parent['revision'],'amount':1}).json()
+    photo_cases=[]
+    for batch in (first,second):
+        r=c.post('/api/stock/'+str(batch['id'])+'/photos',files={'file':('fixture.png',Path('/data/uploads/fixture.png').read_bytes(),'image/png')},data={'purpose':'expiry','caption':'Synthetic recovery label'},headers={'X-Vorrat-Batch':batch['batch_uuid']})
+        assert r.status_code==201
+        photo=r.json()
+        photo_cases.append({'stock_id':batch['id'],'photo':photo,'digest':hashlib.sha256(c.get(photo['url']).content).hexdigest(),'thumbnail_digest':hashlib.sha256(c.get(photo['thumbnail_url']).content).hexdigest()})
+    historical=c.post('/api/products',json={'name':'Historical recovery fixture','quantity_unit':'kg'}).json()
+    r=c.post('/api/stock',json={'product_id':historical['id'],'product_uuid':historical['product_uuid'],'product_revision':historical['revision'],'amount':2,'expiry_kind':'use_by','best_before_date':'2032-02-29'})
+    assert r.status_code==201
+    original=r.json()
+    headers={'X-Vorrat-Objects':json.dumps({'stock:'+str(original['id']):[original['batch_uuid'],original['revision']]})}
+    consumed=c.post('/api/stock/'+str(original['id'])+'/consume',json={'amount':2},headers=headers).json()
+    operation_headers={'X-Vorrat-Operation':consumed['operation_uuid']}
+    undo_path='/api/stock/undo/'+str(consumed['consumption_log_id'])
+    restored=c.post(undo_path,headers=operation_headers);assert restored.status_code==201
+    assert c.post(undo_path,headers=operation_headers).json()==restored.json()
+    Path('/data/integrity-receipt.json').write_text(json.dumps({'operation':consumed,'restored':restored.json()}))
+    activities=c.get('/api/activity').json()['items']
+    assert activities and activities[0]['actor_name']=='recovery-admin'
+    notifications=c.get('/api/notification-events').json()['items']
+    assert len(notifications)==1 and notifications[0]['kind']=='low_stock'
+    notification_id=notifications[0]['event_id']
+    assert c.post('/api/notification-events/'+notification_id+'/ack').status_code==204
+    assert c.get('/api/notification-events').json()['items']==[]
     Path('/data/operator-state.txt').write_text('Synthetic additional persistent state')
-    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token}))
+    print(json.dumps({'cookie':c.cookies.get('vorrat_session'),'token':token,'photo_cases':photo_cases,'notification_id':notification_id}))
 """
         credentials = json.loads(docker("exec", "-i", container, "python", "-c", setup,
                                        stdin=json.dumps({"password": password}).encode()))
         docker("stop", "-t", "30", container)
         state = json.loads(docker("inspect", container))[0]["State"]
         assert state["Status"] == "exited" and state["ExitCode"] == 0
+        # Capture the intentional HTTP mutations as the exact expected state;
+        # the original fixture preservation check still covers every row/byte.
+        offline(source, """
+from scripts.runtime_fixture import snapshot
+import json
+from pathlib import Path
+path=Path('/data/fixture.json')
+original=json.loads(path.read_text())
+current=json.loads(json.dumps(snapshot(Path('/data'))))
+assert all(current['uploads'].get(name)==digest for name,digest in original['uploads'].items())
+original_ids={row[0] for row in original['tables']['batch_photos']}
+new_photos=[row for row in current['tables']['batch_photos'] if row[0] not in original_ids]
+new_files={'uploads/batch-'+row[0]+suffix+'.jpg' for row in new_photos for suffix in ('','-thumb')}
+assert set(current['uploads'])==set(original['uploads'])|new_files
+for row in new_photos:
+    assert current['uploads']['uploads/batch-'+row[0]+'.jpg']==row[7]
+for table,rows in original['tables'].items():
+    assert all(row in current['tables'][table] for row in rows), table
+assert len(current['tables']['household_activity'])>len(original['tables']['household_activity'])
+path.write_text(json.dumps(current,sort_keys=True))
+""")
         before = offline(source, manifest)
         check_integrity(source)
         # This is an external cold copy of the WHOLE stopped volume, not SQLite
@@ -92,7 +143,7 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
         # remote upload. Resume new writes while the captured tree stays fixed.
         docker('start', container)
         resumed = """
-import httpx,json,sys,time
+import httpx,json,sys,time,hashlib
 password=json.load(sys.stdin)['password']
 with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
     for _ in range(60):
@@ -129,6 +180,8 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
 import sqlite3,json
 with sqlite3.connect('/data/auth.db') as d:
     print(json.dumps({'users':d.execute('SELECT * FROM users ORDER BY id').fetchall(),
+        'preferences':d.execute('SELECT * FROM personal_preferences ORDER BY account_id').fetchall(),
+        'notification_preferences':d.execute('SELECT * FROM notification_preferences ORDER BY account_id').fetchall(),
         'tokens':d.execute('SELECT id,name,secret_hash,creator_id,scopes,created_at,expires_at,last_used_at FROM integration_tokens ORDER BY id').fetchall()}))
 """
         identities = offline(recovered, identity)
@@ -141,7 +194,7 @@ with sqlite3.connect('/data/auth.db') as d:
         docker("run", "-d", "--name", restored, "--network", "none", "-e", "AUTH_COOKIE_SECURE=false",
                "-v", recovered + ":/data", image)
         verify = """
-import httpx,json,sys,time
+import httpx,json,sys,time,hashlib
 v=json.load(sys.stdin)
 with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) as c:
     for _ in range(60):
@@ -153,16 +206,49 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.get('/api/products',headers={'Cookie':'vorrat_session='+v['cookie']}).status_code==401
     assert c.get('/api/products',headers={'Authorization':'Bearer '+v['token']}).status_code==401
     r=c.post('/api/auth/login',json={'username':'recovery-admin','password':v['password']}); assert r.status_code==200
+    login_user=r.json()['user']
     assert c.get('/api/products').json()[0]['name']=='Fixture rice'
     assert c.get('/uploads/fixture.png').status_code==200
     assert c.get('/api/settings').json()['currency']=='GBP'
     assert c.get('/api/stock/export.csv').status_code==200
+    from pathlib import Path
+    receipt=json.loads(Path('/data/integrity-receipt.json').read_text())
+    c.headers['X-CSRF-Token']=r.json()['csrf_token']
+    replay=c.post('/api/stock/undo/'+str(receipt['operation']['consumption_log_id']),headers={'X-Vorrat-Operation':receipt['operation']['operation_uuid']})
+    assert replay.status_code==201 and replay.json()==receipt['restored']
     assert len(c.get('/api/auth/users').json())==2
     assert c.get('/api/auth/tokens').json()[0]['revoked_at'] is not None
+    historical=c.post('/api/products',json={'name':'Historical recovery fixture','quantity_unit':'kg'}).json()
+    r=c.post('/api/stock',json={'product_id':historical['id'],'product_uuid':historical['product_uuid'],'product_revision':historical['revision'],'amount':2,'expiry_kind':'use_by','best_before_date':'2032-02-29'})
+    assert r.status_code==201
+    original=r.json()
+    headers={'X-Vorrat-Objects':json.dumps({'stock:'+str(original['id']):[original['batch_uuid'],original['revision']]})}
+    consumed=c.post('/api/stock/'+str(original['id'])+'/consume',json={'amount':2},headers=headers).json()
+    operation_headers={'X-Vorrat-Operation':consumed['operation_uuid']}
+    undo_path='/api/stock/undo/'+str(consumed['consumption_log_id'])
+    restored=c.post(undo_path,headers=operation_headers);assert restored.status_code==201
+    assert c.post(undo_path,headers=operation_headers).json()==restored.json()
+    Path('/data/integrity-receipt.json').write_text(json.dumps({'operation':consumed,'restored':restored.json()}))
+    activities=c.get('/api/activity').json()['items']
+    assert activities and activities[0]['actor_name']=='recovery-admin'
+    assert activities[0]['actor_id']==login_user['account_id']
+    preferences=c.get('/api/auth/preferences').json()
+    assert preferences['language']=='de' and preferences['view']=='grouped'
+    assert c.get('/api/auth/notification-preferences').json()['enabled'] is True
+    assert c.get('/api/notification-events').json()['items']==[]
+    assert any(item['kind']=='low_stock' for item in c.get('/api/notification-summary').json()['items'])
+    for case in v['photo_cases']:
+        photos=c.get('/api/stock/'+str(case['stock_id'])+'/photos').json()
+        assert len(photos)==1 and photos[0]['id']==case['photo']['id']
+        assert photos[0]['purpose']=='expiry' and photos[0]['caption']=='Synthetic recovery label'
+        assert hashlib.sha256(c.get(photos[0]['url']).content).hexdigest()==case['digest']
+        assert hashlib.sha256(c.get(photos[0]['thumbnail_url']).content).hexdigest()==case['thumbnail_digest']
     assert c.get('/api/backup').status_code==403
     c.cookies.clear()
     assert c.post('/api/auth/login',json={'username':'recovery-member','password':v['password']}).status_code==200
     assert c.get('/api/products').status_code==200
+    assert c.get('/api/auth/preferences').json()['language']=='system'
+    assert c.get('/api/activity').json()['items']==activities
     assert c.get('/api/auth/users').status_code==403
 """
         docker("exec", "-i", restored, "python", "-c", verify,

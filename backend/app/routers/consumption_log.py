@@ -38,6 +38,7 @@ def _query_consumption_log(
         .join(Product)
         .options(contains_eager(ConsumptionLog.product))
     )
+    query=query.filter(ConsumptionLog.undone.is_(False))
     if since is not None:
         query = query.filter(ConsumptionLog.created_at >= _local_midnight_utc(since))
     if until is not None:
@@ -49,7 +50,7 @@ def _query_consumption_log(
     return [
         ConsumptionLogItem(
             **ConsumptionLogRead.model_validate(entry).model_dump(),
-            product_name=entry.product.name,
+            product_name=entry.product_name_snapshot or entry.product.name,
         )
         for entry in query.order_by(ConsumptionLog.created_at.desc()).all()
     ]

@@ -14,6 +14,9 @@ from app.body_limits import BodyLimits
 from app import media
 from app.routers import integration_tokens, expiry
 from app.routers import authentication
+from app.routers import activity, personal_preferences
+from app.routers import batch_photos
+from app.routers import smart_inventory, notifications
 from app.config import settings as app_settings
 from app.routers import (
     barcode,
@@ -66,10 +69,15 @@ app.add_middleware(
     allow_origins=app_settings.auth_allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization", "X-Vorrat-Account", "X-Vorrat-Batch", "X-Vorrat-Draft", "X-Vorrat-Objects", "X-Vorrat-Operation"],
 )
 app.add_middleware(RequestSecurity)
 app.include_router(authentication.router)
+app.include_router(activity.router)
+app.include_router(batch_photos.router)
+app.include_router(smart_inventory.router)
+app.include_router(notifications.router)
+app.include_router(personal_preferences.router)
 app.include_router(integration_tokens.router)
 app.include_router(expiry.router)
 app.include_router(media.router)

@@ -37,7 +37,7 @@ class FakeApiClient extends ApiClient {
   Future<Product> getProduct(int id) async => Product(id: id, name: 'Milk', quantityUnit: 'l');
 
   @override
-  Future<ShoppingListItem> updateShoppingListItem(int id, Map<String, dynamic> payload) async {
+  Future<ShoppingListItem> updateShoppingListItem(int id, Map<String, dynamic> payload,{dynamic expected}) async {
     final index = items.indexWhere((i) => i.id == id);
     final item = items[index];
     final updated = ShoppingListItem(

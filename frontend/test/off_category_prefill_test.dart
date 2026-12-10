@@ -60,6 +60,10 @@ void main() {
     // already showing without the user typing anything.
     expect(find.byIcon(Icons.clear), findsOneWidget);
 
+    await tester.pumpAndSettle();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -89,6 +93,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.clear));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Save'),200,scrollable:find.byType(Scrollable).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();

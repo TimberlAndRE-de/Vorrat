@@ -1,10 +1,11 @@
+import '../util/numeric_input.dart';
 import 'package:flutter/material.dart';
+import 'conflict_review.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart';
 import '../l10n/app_localizations.dart';
 import '../models/models.dart';
-import '../util/format.dart';
 import 'named_entity_field.dart';
 
 /// Edit form for a free-text shopping list item (#122) -- product-linked
@@ -39,15 +40,20 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
   late final TextEditingController _unitController;
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   int? _categoryId;
+  String? _categoryUuid;
   bool _saving = false;
+  bool _showNumberErrors=false;
+  late ShoppingListItem _expectedItem;
 
   @override
   void initState() {
     super.initState();
+    _expectedItem=widget.item;
     _nameController = TextEditingController(text: widget.item.name);
-    _amountController = TextEditingController(text: formatAmount(widget.item.amount));
+    _amountController = TextEditingController(text: editableNumber(widget.item.amount));
     _unitController = TextEditingController(text: widget.item.unit ?? '');
     _categoryId = widget.item.categoryId;
+    _categoryUuid = widget.item.categoryUuid;
   }
 
   @override
@@ -59,6 +65,11 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
   }
 
   Future<void> _save() async {
+    if(_saving)return;
+    final numberL10n=AppLocalizations.of(context)!;
+    setState(()=>_showNumberErrors=true);
+    if(decimalInputError(_amountController.text,numberL10n)!=null)return;
+
     final l10n = AppLocalizations.of(context)!;
     // Resolve whatever's currently typed in the category field into a real
     // category (matching/creating it) before reading _categoryId -- same
@@ -70,7 +81,7 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.nameRequired)));
       return;
     }
-    final amount = double.tryParse(_amountController.text) ?? 1;
+    final amount = parseDecimalInput(_amountController.text)!;
     final unit = _unitController.text.trim();
     setState(() => _saving = true);
     try {
@@ -79,10 +90,18 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
         'amount': amount,
         'unit': unit.isEmpty ? null : unit,
         'category_id': _categoryId,
-      });
+        'category_uuid': _categoryUuid,
+      },expected:_expectedItem);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted){
+        final reviewed=await reviewConflict<ShoppingListItem>(context,e,() async {
+          final rows=await context.read<ApiClient>().listShoppingList();return rows.where((row)=>row.id==_expectedItem.id).firstOrNull;
+        },(row)=>row.itemUuid==_expectedItem.itemUuid && row.productUuid==_expectedItem.productUuid && row.unit==_expectedItem.unit,
+        (row)=>'${row.name}\n${row.amount} ${row.unit ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedItem=reviewed);
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -116,7 +135,10 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
                 Expanded(
                   child: TextField(
                     controller: _amountController,
-                    decoration: InputDecoration(labelText: l10n.amountFieldLabel),
+                  onChanged:(_){if(_showNumberErrors)setState((){});},
+                    decoration: InputDecoration(
+                  errorMaxLines:3,
+                  errorText:_showNumberErrors ? decimalInputError(_amountController.text,l10n):null,labelText: l10n.amountFieldLabel),
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   ),
                 ),
@@ -133,12 +155,14 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
             NamedEntityField<Category>(
               key: _categoryFieldKey,
               initialName: widget.item.categoryName,
+              initialId: _categoryId,
+              initialUuid: _categoryUuid,
               label: l10n.categoryLabel,
               clearTooltip: l10n.clearCategoryTooltip,
               load: (api) => api.listCategories(),
               create: (api, name) => api.createCategory(name),
               errorMessage: (e) => l10n.couldNotAddCategory('$e'),
-              onChanged: (category) => setState(() => _categoryId = category?.id),
+              onChanged: (category) => setState(() { _categoryId = category?.id; _categoryUuid = category?.categoryUuid; }),
             ),
             const SizedBox(height: 16),
             Row(
