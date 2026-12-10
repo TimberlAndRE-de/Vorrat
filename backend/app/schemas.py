@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Literal, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -56,7 +56,19 @@ class ProductCreate(BaseModel):
     _normalize_barcode = field_validator("barcode", mode="before")(normalize_barcode)
 
 
-class ProductUpdate(BaseModel):
+class NonNullPatch(BaseModel):
+    nonnullable_fields: ClassVar[frozenset[str]] = frozenset()
+
+    @model_validator(mode='before')
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if isinstance(value,dict) and any(key in value and value[key] is None for key in cls.nonnullable_fields):
+            raise ValueError('null is not allowed for required fields; omit unchanged fields')
+        return value
+
+
+class ProductUpdate(NonNullPatch):
+    nonnullable_fields = frozenset({'name','quantity_unit','does_not_spoil'})
     barcode: str | None = None
     name: str | None = Field(default=None, min_length=1)
     image_url: str | None = None
@@ -129,7 +141,8 @@ class StockEntryCreate(BaseModel):
     price: float | None = Field(default=None, ge=0, le=1e12, allow_inf_nan=False)
 
 
-class StockEntryUpdate(BaseModel):
+class StockEntryUpdate(NonNullPatch):
+    nonnullable_fields = frozenset(['amount', 'expiry_kind'])
     location_id: int | None = None
     amount: float | None = Field(default=None, gt=0, le=1e12, allow_inf_nan=False)
     best_before_date: date | None = None
@@ -258,7 +271,8 @@ class AppSettingsRead(BaseModel):
     notifications_enabled: bool
 
 
-class AppSettingsUpdate(BaseModel):
+class AppSettingsUpdate(NonNullPatch):
+    nonnullable_fields = frozenset(['currency', 'expiring_soon_days', 'notifications_enabled'])
     """Every field optional so this is a real PATCH: with a second setting
     added (#324), a required field would mean any partial update silently
     reset the other one."""
@@ -327,7 +341,8 @@ class ShoppingListItemCreate(BaseModel):
         return self
 
 
-class ShoppingListItemUpdate(BaseModel):
+class ShoppingListItemUpdate(NonNullPatch):
+    nonnullable_fields = frozenset(['amount', 'done'])
     product_uuid: str | None = None
     product_revision: int | None = None
     product_id: int | None = None

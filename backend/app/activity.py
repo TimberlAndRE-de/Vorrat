@@ -20,7 +20,7 @@ KINDS = {
 }
 
 
-def inventory_session(request: Request, db: Session = Depends(get_db)):
+def _inventory_session(request, db, *, reserve):
     identity = request.state.identity
     user = identity.get('user')
     if user:
@@ -30,7 +30,7 @@ def inventory_session(request: Request, db: Session = Depends(get_db)):
     db.info['operation_id'] = str(uuid.uuid4())
     # Take the writer lock BEFORE reading stock/undo/shopping snapshots. SQLite
     # serializes cross-process writers; readers remain permitted. No auth DB FK.
-    if request.method not in {'GET', 'HEAD', 'OPTIONS'} and db.get_bind().dialect.name == 'sqlite':
+    if reserve and request.method not in {'GET', 'HEAD', 'OPTIONS'} and db.get_bind().dialect.name == 'sqlite':
         try:
             db.execute(text('BEGIN IMMEDIATE'))
         except OperationalError as error:
@@ -46,6 +46,20 @@ def inventory_session(request: Request, db: Session = Depends(get_db)):
             kind={'products':'product','stock':'stock','shopping-list':'shopping'}[match[1]]
             preconditions.require(db,kind,int(match[2]))
     return db
+
+
+def inventory_session(request: Request, db: Session = Depends(get_db)):
+    return _inventory_session(request,db,reserve=True)
+
+
+def staged_inventory_session(request: Request, db: Session = Depends(get_db)):
+    # Product image/OFF reads may perform external I/O before reserving SQLite.
+    return _inventory_session(request,db,reserve=False)
+
+
+def reserve_staged_write(request,db):
+    db.rollback()  # Discard/expire the read snapshot before writer reservation.
+    return _inventory_session(request,db,reserve=True)
 
 
 def record(db, kind, *, product=None, batch_id=None, shopping_item_id=None, name=None,

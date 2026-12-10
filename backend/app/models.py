@@ -142,7 +142,7 @@ class StockEntry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     batch_uuid: Mapped[str] = mapped_column(String(36), unique=True, default=lambda: str(uuid.uuid4()))
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default='1')
-    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"),index=True)
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
     amount: Mapped[float] = mapped_column(Float)
     best_before_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -181,7 +181,7 @@ class NotificationState(Base):
     __tablename__ = 'notification_states'
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     criteria: Mapped[str] = mapped_column(String(64))
-    active: Mapped[bool] = mapped_column(Boolean)
+    active: Mapped[bool] = mapped_column(Boolean,index=True)
     event_id: Mapped[str] = mapped_column(String(32))
 
 
@@ -331,6 +331,7 @@ class HouseholdActivity(Base):
         Index("ix_activity_time", "occurred_at", "id"),
         Index("ix_activity_actor_time", "actor_id", "occurred_at", "id"),
         Index("ix_activity_product_time", "product_id", "occurred_at", "id"),
+        Index("ix_activity_product_lifetime_time", "product_uuid", "occurred_at", "id"),
         Index("ix_activity_kind_time", "kind", "occurred_at", "id"),
         {"sqlite_autoincrement": True},
     )

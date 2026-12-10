@@ -1,6 +1,10 @@
 import ipaddress
 import socket
 import uuid
+import os
+import time
+import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
@@ -9,13 +13,13 @@ import httpx
 from fastapi.concurrency import run_in_threadpool
 from app.media import validate_image
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app import preconditions
 from app.config import settings
-from app.activity import inventory_session as get_db
+from app.activity import inventory_session as get_db, staged_inventory_session, reserve_staged_write
 from app.activity import record as activity_record, product_values, shopping_values
 from app.models import (
     Category,
@@ -53,6 +57,9 @@ _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 # enough for any legitimate CDN hop chain, but bounded so a malicious/broken
 # host can't make this loop indefinitely.
 _MAX_REDIRECTS = 5
+_IMAGE_FETCH_SECONDS = 8.0
+_IMAGE_FETCH_POOL = ThreadPoolExecutor(max_workers=2,thread_name_prefix='master-image')
+_IMAGE_FETCH_SLOTS = threading.BoundedSemaphore(2)
 
 
 class _UnsafeRedirectTargetError(Exception):
@@ -114,7 +121,7 @@ def _stream_remote(url, address):
     # Pin the TCP target to the checked IP, but verify HTTPS against the
     # original hostname. Environment proxies/netrc/cookies are never used.
     with httpx.Client(timeout=5.0, trust_env=False, follow_redirects=False) as client:
-        with client.stream("GET", target, headers={"Host": original_authority},
+        with client.stream("GET", target, headers={"Host": original_authority,"Accept-Encoding":"identity"},
                            extensions={"sni_hostname": host}) as response:
             yield response
 
@@ -180,60 +187,73 @@ def _barcode_in_use(db: Session, code: str, exclude_product_id: int | None = Non
     return db.query(primary_q.exists()).scalar() or db.query(alt_q.exists()).scalar()
 
 
-def _cache_remote_image(url: str, product_id: int) -> str | None:
-    """Downloads a third-party image_url (Open Food Facts' CDN, or a pasted
-    external URL) and stores it under UPLOADS_DIR the same way
-    upload_product_image does, so the frontend only ever renders a local
-    /uploads/... path and never hotlinks a third party on every stock-overview
-    load (#262). Best-effort like off_client's lookups: any failure (network,
-    timeout, bad content-type, oversized) just drops the image rather than
-    falling back to the original external URL -- a broken/slow external host
-    shouldn't be able to fail a product save.
-
-    Streams the response and aborts as soon as _MAX_IMAGE_BYTES is exceeded,
-    rather than buffering the whole body first -- a malicious/misbehaving
-    external host can't use an unbounded Content-Length to force this process
-    to hold an arbitrarily large response in memory.
-
-    Follows redirects manually (follow_redirects=False, up to _MAX_REDIRECTS
-    hops) instead of handing that off to httpx, re-running _assert_public_host
-    on each hop's target -- an initial-URL-only host check would otherwise be
-    bypassable by redirecting from an allowed host to an internal one (#288)."""
+def _download_remote_image(url,deadline):
     try:
-        current_url = url
-        for _ in range(_MAX_REDIRECTS + 1):
-            address = _assert_public_host(current_url)
-            with _stream_remote(current_url, address) as response:
+        current=url
+        for _ in range(_MAX_REDIRECTS+1):
+            if time.monotonic()>=deadline:return None
+            address=_assert_public_host(current)
+            if time.monotonic()>=deadline:return None
+            with _stream_remote(current,address) as response:
                 if response.is_redirect:
-                    location = response.headers.get("location")
-                    if not location:
-                        return None
-                    next_url = urljoin(current_url, location)
-                    if urlparse(current_url).scheme == "https" and urlparse(next_url).scheme != "https":
-                        return None
-                    current_url = next_url
+                    location=response.headers.get('location')
+                    if not location:return None
+                    target=urljoin(current,location)
+                    if urlparse(current).scheme=='https' and urlparse(target).scheme!='https':return None
+                    current=target
                     continue
                 response.raise_for_status()
-                content_type = response.headers.get("content-type", "").split(";")[0].strip()
-                ext = _ALLOWED_IMAGE_TYPES.get(content_type)
-                if ext is None:
-                    return None
-                content = bytearray()
-                for chunk in response.iter_bytes():
-                    content += chunk
-                    if len(content) > _MAX_IMAGE_BYTES:
-                        return None
-            validate_image(bytes(content), content_type)
-            break
-        else:
-            # Exhausted _MAX_REDIRECTS hops without reaching a non-redirect
-            # response -- treat like any other malformed/misbehaving host.
-            return None
-    except (httpx.HTTPError, _UnsafeRedirectTargetError, ValueError, HTTPException):
+                if response.headers.get('content-encoding','identity').lower() not in {'','identity'}:return None
+                content_type=response.headers.get('content-type','').split(';')[0].strip()
+                ext=_ALLOWED_IMAGE_TYPES.get(content_type)
+                if ext is None:return None
+                content=bytearray()
+                for chunk in response.iter_bytes(chunk_size=65536):
+                    if time.monotonic()>=deadline:return None
+                    content.extend(chunk)
+                    if len(content)>_MAX_IMAGE_BYTES:return None
+            validate_image(bytes(content),content_type)
+            if time.monotonic()>=deadline:return None
+            return bytes(content),ext
+    except (httpx.HTTPError,_UnsafeRedirectTargetError,ValueError,HTTPException,OSError):
         return None
-    filename = f"{product_id}-{uuid.uuid4().hex[:12]}{ext}"
-    (UPLOADS_DIR / filename).write_bytes(content)
-    return f"/uploads/{filename}"
+    return None
+
+
+def _stage_remote_image(url):
+    # The request deadline bounds DNS/network/decode waiting. Uninterruptible
+    # resolver/decoder work can occupy at most these two workers; timed-out
+    # workers never publish files or touch inventory. No unbounded queue.
+    if not _IMAGE_FETCH_SLOTS.acquire(blocking=False):return None
+    deadline=time.monotonic()+_IMAGE_FETCH_SECONDS
+    future=_IMAGE_FETCH_POOL.submit(_download_remote_image,url,deadline)
+    future.add_done_callback(lambda future:_IMAGE_FETCH_SLOTS.release())
+    try:return future.result(timeout=max(0,deadline-time.monotonic()))
+    except FutureTimeout:
+        future.cancel()
+        return None
+
+
+def _persist_master_image(staged,product_id):
+    if staged is None:return None
+    content,ext=staged
+    filename=f'{product_id}-{uuid.uuid4().hex}{ext}'
+    path=UPLOADS_DIR/filename
+    descriptor=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,'O_NOFOLLOW',0),0o600)
+    with os.fdopen(descriptor,'wb') as output:
+        output.write(content);output.flush();os.fsync(output.fileno())
+    if os.name=='posix':
+        directory=os.open(UPLOADS_DIR,os.O_RDONLY|getattr(os,'O_DIRECTORY',0))
+        try:os.fsync(directory)
+        finally:os.close(directory)
+    # Never unlink on commit uncertainty: offline reconciliation is explicit.
+    return '/uploads/'+filename
+
+
+def _cache_remote_image(url,product_id):
+    # Compatibility helper for direct image-security tests; mutation routes
+    # explicitly stage before acquiring their transaction.
+    return _persist_master_image(_stage_remote_image(url),product_id)
 
 
 def _is_external_url(url: str | None) -> bool:
@@ -269,8 +289,10 @@ def _validate_master_image(value):
 
 
 @router.post("", response_model=ProductRead, status_code=201)
-def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
+def create_product(payload: ProductCreate, request: Request, db: Session = Depends(staged_inventory_session)):
     _validate_master_image(payload.image_url)
+    staged=_stage_remote_image(payload.image_url) if _is_external_url(payload.image_url) else None
+    reserve_staged_write(request,db)
     _validate_product_references(db, payload.category_id, payload.default_location_id)
     if payload.barcode is not None and _barcode_in_use(db, payload.barcode):
         raise HTTPException(409, "A product with this barcode already exists")
@@ -282,7 +304,7 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(409, "A product with this barcode already exists")
     if _is_external_url(product.image_url):
-        product.image_url = _cache_remote_image(product.image_url, product.id)
+        product.image_url = _persist_master_image(staged,product.id)
     activity_record(db, 'product_added', product=product, after=product_values(product))
     db.commit()
     db.refresh(product)
@@ -290,13 +312,16 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
 
 
 @router.patch("/{product_id}", response_model=ProductRead)
-def update_product(product_id: int, payload: ProductUpdate, db: Session = Depends(get_db)):
+def update_product(product_id: int, payload: ProductUpdate, request: Request, db: Session = Depends(staged_inventory_session)):
     product = db.get(Product, product_id)
     if not product or product.is_deleted:
         raise HTTPException(404, "Product not found")
     updates = payload.model_dump(exclude_unset=True)
-    if "image_url" in updates and updates["image_url"] != product.image_url:
+    if "image_url" in updates and (updates["image_url"] != product.image_url or _is_external_url(updates["image_url"])):
         _validate_master_image(updates["image_url"])
+    staged=_stage_remote_image(updates['image_url']) if _is_external_url(updates.get('image_url')) else None
+    reserve_staged_write(request,db)
+    product=preconditions.require(db,'product',product_id)
     before = product_values(product)
     _validate_product_references(db, updates.get("category_id"), updates.get("default_location_id"))
     if "barcode" in updates and updates["barcode"] is not None and _barcode_in_use(
@@ -313,7 +338,7 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     for key, value in updates.items():
         setattr(product, key, value)
     if "image_url" in updates and _is_external_url(product.image_url):
-        product.image_url = _cache_remote_image(product.image_url, product_id)
+        product.image_url = _persist_master_image(staged,product_id)
     after = product_values(product)
     if old_image_url != product.image_url:
         before['has_image'] = bool(old_image_url)
@@ -387,7 +412,7 @@ def remove_product_barcode(product_id: int, code: str, db: Session = Depends(get
 
 
 @router.post("/{product_id}/refresh-from-off")
-async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db)):
+async def refresh_product_from_off(product_id: int, db: Session = Depends(staged_inventory_session)):
     """Re-fetches this product's Open Food Facts listing (bypassing the
     local-DB-first check /api/barcode/{code} does, which would otherwise just
     hand back the same stale local record) so the caller can review and
@@ -404,6 +429,8 @@ async def refresh_product_from_off(product_id: int, db: Session = Depends(get_db
         # Same distinction barcode.py makes: OFF being unreachable is not the
         # same as a genuine "not found" and must not surface as one.
         raise HTTPException(503, {"source": "none", "reason": "off_unreachable"}) from None
+    db.rollback()
+    preconditions.require(db,'product',product_id)
     if not off_product:
         raise HTTPException(404, "Not found on Open Food Facts")
     return off_product
