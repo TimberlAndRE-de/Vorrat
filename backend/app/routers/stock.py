@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from app.activity import inventory_session as get_db
 from app.activity import record as activity_record, stock_values
-from app import batch_photos
+from app import batch_photos, preconditions
 from app.models import ConsumptionLog, Location, Product, StockEntry
 from app.routers.settings import get_app_settings
 from app.schemas import (
@@ -255,7 +255,7 @@ def _resolve_product(
     key = f"name:{name.lower()}"
     if key in cache:
         return cache[key]
-    product = db.query(Product).filter(func.lower(Product.name) == name.lower()).first()
+    product = db.query(Product).filter(func.lower(Product.name) == name.lower(),Product.is_deleted.is_(False)).first()
     if product is None:
         product = Product(name=name, **new_product_kwargs)
         db.add(product)
@@ -362,12 +362,14 @@ def _import_stock_csv_sync(db: Session, body: bytes) -> dict:
 
                 quantity_unit = unescape_csv_formula_injection((row.get("quantity_unit") or "").strip()) or None
 
+                product = _resolve_product(db, name, barcode, product_cache, quantity_unit)
+
+                if quantity_unit is not None and product.quantity_unit!=quantity_unit:
+                    raise ValueError('quantity_unit differs from existing product; use a separate product')
                 location_raw = unescape_csv_formula_injection((row.get("location") or "").strip())
                 location_id = None
                 if location_raw:
                     location_id = _resolve_location(db, location_raw, location_cache).id
-
-                product = _resolve_product(db, name, barcode, product_cache, quantity_unit)
 
                 entry = StockEntry(
                     product_id=product.id,
@@ -425,11 +427,11 @@ async def import_stock_csv(request: Request, db: Session = Depends(get_db)):
 
 @router.post("", response_model=StockEntryRead, status_code=201)
 def add_stock(payload: StockEntryCreate, db: Session = Depends(get_db)):
+    preconditions.require(db,'product',payload.product_id,[payload.product_uuid,payload.product_revision])
     if not db.get(Product, payload.product_id):
         raise HTTPException(404, "Product not found")
-    if payload.location_id is not None and not db.get(Location, payload.location_id):
-        raise HTTPException(404, "Location not found")
-    entry = StockEntry(**payload.model_dump())
+    preconditions.require_lifetime(db, 'location', payload.location_id)
+    entry = StockEntry(**payload.model_dump(exclude={'product_uuid','product_revision'}))
     db.add(entry)
     db.flush()
     activity_record(db, 'stock_added', product=entry.product, batch_id=entry.id, quantity=entry.amount,
@@ -472,12 +474,14 @@ def _consume_entry(
     result = db.execute(
         update(StockEntry)
         .where(StockEntry.id == entry.id, StockEntry.amount >= amount)
-        .values(amount=StockEntry.amount - amount)
+        .values(amount=StockEntry.amount - amount,revision=StockEntry.revision+1)
     )
     if result.rowcount == 0:
         raise HTTPException(422, "Requested amount exceeds the entry's remaining stock")
     log = ConsumptionLog(
         product_id=entry.product_id,
+        product_uuid=entry.product.product_uuid,
+        product_name_snapshot=entry.product.name,
         amount=amount,
         reason=reason,
         quantity_unit=entry.product.quantity_unit,
@@ -491,6 +495,7 @@ def _consume_entry(
         undoable=undoable,
         undo_expiry_kind=entry.expiry_kind if undoable else None,
         undo_location_id=entry.location_id if undoable else None,
+        undo_location_uuid=entry.location.location_uuid if undoable and entry.location else None,
         undo_best_before_date=entry.best_before_date if undoable else None,
         undo_purchased_date=entry.purchased_date if undoable else None,
         undo_opened_at=entry.opened_at if undoable else None,
@@ -533,6 +538,8 @@ def _delete_entry(db: Session, entry: StockEntry) -> None:
         ConsumptionLog(
             activity_id=event.id,
             product_id=entry.product_id,
+            product_uuid=entry.product.product_uuid,
+            product_name_snapshot=entry.product.name,
             amount=entry.amount,
             reason="spoiled",
             quantity_unit=entry.product.quantity_unit,
@@ -568,7 +575,7 @@ def _get_entries_or_404(db: Session, entry_ids: list[int]) -> list[StockEntry]:
 def bulk_consume_stock(payload: BulkStockConsume, db: Session = Depends(get_db)):
     """Fully consumes every listed entry (its whole remaining amount), each
     logged exactly like a single consume-to-zero would be."""
-    entries = _get_entries_or_404(db, payload.entry_ids)
+    entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
         _consume_entry(db, entry, entry.amount, payload.reason)
     db.commit()
@@ -577,7 +584,7 @@ def bulk_consume_stock(payload: BulkStockConsume, db: Session = Depends(get_db))
 
 @router.post("/bulk/delete", response_model=BulkStockDeleteResult)
 def bulk_delete_stock(payload: BulkStockEntryIds, db: Session = Depends(get_db)):
-    entries = _get_entries_or_404(db, payload.entry_ids)
+    entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
         _delete_entry(db, entry)
     db.commit()
@@ -586,9 +593,8 @@ def bulk_delete_stock(payload: BulkStockEntryIds, db: Session = Depends(get_db))
 
 @router.post("/bulk/move", response_model=BulkStockMoveResult)
 def bulk_move_stock(payload: BulkStockMove, db: Session = Depends(get_db)):
-    if not db.get(Location, payload.location_id):
-        raise HTTPException(404, "Location not found")
-    entries = _get_entries_or_404(db, payload.entry_ids)
+    preconditions.require_lifetime(db, 'location', payload.location_id)
+    entries = [preconditions.require(db,'stock',identifier,payload.targets.get(str(identifier))) for identifier in dict.fromkeys(payload.entry_ids)]
     for entry in entries:
         before = stock_values(db, entry)
         entry.location_id = payload.location_id
@@ -611,8 +617,7 @@ def update_stock(entry_id: int, payload: StockEntryUpdate, db: Session = Depends
     # Mirrors add_stock's location_id validation above -- PATCH previously
     # skipped this check and let an unknown location_id fall through to a
     # raw 500 from SQLite's FK enforcement.
-    if updates.get("location_id") is not None and not db.get(Location, updates["location_id"]):
-        raise HTTPException(404, "Location not found")
+    preconditions.require_lifetime(db, 'location', updates.get('location_id'))
     for key, value in updates.items():
         setattr(entry, key, value)
     after = stock_values(db, entry)
@@ -640,13 +645,13 @@ def consume_stock(entry_id: int, payload: StockEntryConsume, db: Session = Depen
     )
     db.commit()
     if fully_consumed:
-        return StockConsumeResult(entry=None, consumption_log_id=log_id)
+        return StockConsumeResult(entry=None, consumption_log_id=log_id,operation_uuid=db.get(ConsumptionLog,log_id).operation_uuid)
     db.refresh(entry)
-    return StockConsumeResult(entry=entry, consumption_log_id=log_id)
+    return StockConsumeResult(entry=entry, consumption_log_id=log_id,operation_uuid=db.get(ConsumptionLog,log_id).operation_uuid)
 
 
 @router.post("/undo/{log_id}", response_model=StockEntryRead, status_code=201)
-def undo_consume(log_id: int, db: Session = Depends(get_db)):
+def undo_consume(log_id: int, request: Request, db: Session = Depends(get_db)):
     """Reverses a single consume (#160, hardened in #224): atomically
     deletes the ConsumptionLog row `log_id` and recreates the StockEntry
     portion that consume removed -- entirely from the immutable snapshot
@@ -659,17 +664,30 @@ def undo_consume(log_id: int, db: Session = Depends(get_db)):
     delete/bulk-delete rows -- which the UI never offered Undo for -- are
     rejected with 409. Validation (log exists + undoable, product/location
     still exist) happens before any db.add/db.delete, so a rejected call
-    changes nothing. Deleting the log makes undo one-shot: a second call for
-    the same id 404s, since the row is already gone."""
+    changes nothing. Retain the operation as an idempotency receipt: retries
+    return the same restored batch and never create additional stock."""
     log = db.get(ConsumptionLog, log_id)
     if not log:
         raise HTTPException(404, "Consumption log entry not found")
+    expected=request.headers.get('X-Vorrat-Operation')
+    if not expected:raise HTTPException(428,'operation_precondition_required')
+    if expected!=log.operation_uuid:raise HTTPException(409,'operation_identity_changed')
+    if log.undone:
+        restored=db.query(StockEntry).filter(StockEntry.batch_uuid==log.restored_batch_uuid).first()
+        if restored:return restored
+        raise HTTPException(409,'undo_already_applied')
+    product=db.get(Product,log.product_id)
+    if not product or product.is_deleted or not log.product_uuid or product.product_uuid!=log.product_uuid:
+        raise HTTPException(409,'undo_product_unavailable')
+    if log.quantity_unit!=product.quantity_unit:raise HTTPException(409,'undo_unit_changed')
     if not log.undoable:
         raise HTTPException(409, "This consumption log entry cannot be undone")
     if not db.get(Product, log.product_id):
         raise HTTPException(404, "Product not found")
     if log.undo_location_id is not None and not db.get(Location, log.undo_location_id):
         raise HTTPException(404, "Location not found")
+    if log.undo_location_id is not None and db.get(Location,log.undo_location_id).location_uuid!=log.undo_location_uuid:
+        raise HTTPException(409,'undo_location_changed')
     entry = StockEntry(
         product_id=log.product_id,
         location_id=log.undo_location_id,
@@ -686,7 +704,8 @@ def undo_consume(log_id: int, db: Session = Depends(get_db)):
                     before={'undo_activity_id': log.activity_id}, after=stock_values(db, entry))
     batch_photos.restore(db, log, entry)
     db.flush()
-    db.delete(log)
+    log.undone=True
+    log.restored_batch_uuid=entry.batch_uuid
     db.commit()
     db.refresh(entry)
     return entry

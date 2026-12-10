@@ -82,7 +82,7 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
   Future<bool> _consume(StockItem item, double amount, String reason) async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      final logId = await context.read<ApiClient>().consumeStock(item.id, amount, reason: reason);
+      final logId = await context.read<ApiClient>().consumeStock(item.id, amount, reason: reason,expected:item);
       await _refresh();
       if (mounted) await context.read<StockProvider>().refresh();
       if (mounted) _showUndoConsumeSnackBar(item, reason, logId);
@@ -135,14 +135,14 @@ class _ProductBatchesScreenState extends State<ProductBatchesScreen> {
       ),
     );
     if (confirmed != true || !mounted) return false;
-    await context.read<ApiClient>().deleteStock(item.id);
+    await context.read<ApiClient>().deleteStock(item.id,expected:item);
     await _refresh();
     if (mounted) await context.read<StockProvider>().refresh();
     return true;
   }
 
   Future<void> _markOpened(StockItem item) async {
-    await context.read<StockProvider>().markOpened(item.id);
+    await context.read<StockProvider>().markOpened(item.id,expected:item);
     await _refresh();
   }
 

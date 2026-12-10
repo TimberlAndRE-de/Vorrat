@@ -63,7 +63,7 @@ class HouseholdActivityScreen extends StatefulWidget {
 class _HouseholdActivityScreenState extends State<HouseholdActivityScreen> {
   List<Map<String, dynamic>> _items = [], _actors = [], _products = [];
   String? _actor, _kind, _cursor;
-  int? _product;
+  String? _product;
   bool _loading = true, _failed = false;
   int _request = 0, _optionRequest = 0;
   String _actorSearch = '', _productSearch = '';
@@ -254,13 +254,13 @@ class _HouseholdActivityScreenState extends State<HouseholdActivityScreen> {
                         (p) => DropdownMenuItem(
                           value: '${p['id']}',
                           child: Text(
-                            '${p['name']}',
+                            p['id']=='unknown' ? l10n.historicalUnknown : '${p['name']}',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       )
                       .toList(),
-                  (value) => _product = value == null ? null : int.parse(value),
+                  (value) => _product = value,
                 ),
                 if (_optionsFailed)
                   TextButton(

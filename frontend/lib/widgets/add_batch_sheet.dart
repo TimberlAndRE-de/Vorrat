@@ -1,4 +1,5 @@
 import 'private_image.dart';
+import 'conflict_review.dart';
 import 'dart:typed_data';
 import '../screens/batch_photos_screen.dart';
 import 'date_assistance.dart';
@@ -66,20 +67,25 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
   late final TextEditingController _priceController;
   List<Location> _locations = [];
   int? _selectedLocationId;
+  String? _selectedLocationUuid;
   DateTime? _bestBeforeDate;
   bool _loadingLocations = true;
   bool _saving = false;
+  StockItem? _expectedEntry;
+  late Product _expectedProduct;
   DateSelection? _assisted;
 
   @override
   void initState() {
     super.initState();
-    final entry = widget.entry;
+    final entry = _expectedEntry=widget.entry;
+    _expectedProduct=widget.product;
     _amountController = TextEditingController(
       text: formatAmount(entry?.amount ?? widget.initialAmount ?? 1),
     );
     _priceController = TextEditingController(text: entry?.price == null ? '' : '${entry!.price}');
-    _selectedLocationId = entry?.locationId ?? widget.product.defaultLocationId;
+    _selectedLocationId = entry != null ? entry.locationId : widget.product.defaultLocationId;
+    _selectedLocationUuid = entry != null ? entry.locationUuid : widget.product.defaultLocationUuid;
     if (entry != null) {
       _bestBeforeDate = entry.bestBeforeDate;
     } else {
@@ -146,17 +152,18 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
     final price = double.tryParse(_priceController.text);
     setState(() => _saving = true);
     final api = context.read<ApiClient>();
-    final entry = widget.entry;
+    final entry = _expectedEntry;
     try {
       final payload = {
         'location_id': _selectedLocationId,
+        'location_uuid': _selectedLocationUuid,
         'amount': amount,
         'best_before_date':
             widget.product.doesNotSpoil ? null : _bestBeforeDate?.toIso8601String().split('T').first,
         'price': price,
       };
       if (entry == null) {
-        final values = {'product_id': widget.product.id, ...payload, if(_assisted!=null) 'expiry_kind':_assisted!.kind};
+        final values = {'product_id': widget.product.id,'product_uuid':_expectedProduct.productUuid,'product_revision':_expectedProduct.revision, ...payload, if(_assisted!=null) 'expiry_kind':_assisted!.kind};
         final batch = widget.scanFrame == null ? null : await api.addStockWithId(values);
         if (widget.scanFrame == null) await api.addStock(values);
         if (mounted && widget.scanFrame != null) {
@@ -165,14 +172,26 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
       } else {
         if(_assisted!=null && entry.batchUuid!=null) {
           await api.confirmExpiry(entry.id,entry.batchUuid!,previousDate:entry.bestBeforeDate?.toIso8601String().split('T').first,
-            previousKind:entry.expiryKind,date:_assisted!.date.toIso8601String().split('T').first,kind:_assisted!.kind,source:_assisted!.source,updates:payload);
-        } else { await api.updateStock(entry.id, payload); }
+            previousKind:entry.expiryKind,date:_assisted!.date.toIso8601String().split('T').first,kind:_assisted!.kind,source:_assisted!.source,updates:payload,revision:entry.revision);
+        } else { await api.updateStock(entry.id, payload,expected:entry); }
       }
       if (!mounted) return;
       await context.read<StockProvider>().refresh();
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted && entry!=null){
+        final reviewed=await reviewConflict<StockItem>(context,e,() async {
+          final rows=await api.listStock();return rows.where((row)=>row.id==entry.id).firstOrNull;
+        },(row)=>row.batchUuid==entry.batchUuid && row.productUuid==entry.productUuid && row.quantityUnit==entry.quantityUnit,
+        (row)=>'${row.productName}\n${l10n.amountFieldLabel}: ${row.amount} ${row.quantityUnit}\n${row.bestBeforeDate ?? ""}\n${row.locationName ?? ""}\n${row.price ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedEntry=reviewed);
+      } else if(mounted){
+        final reviewed=await reviewConflict<Product>(context,e,()=>api.getProduct(_expectedProduct.id),
+          (row)=>row.productUuid==_expectedProduct.productUuid && row.quantityUnit==_expectedProduct.quantityUnit,
+          (row)=>'${row.name}\n${row.quantityUnit}');
+        if(reviewed!=null && mounted)setState(()=>_expectedProduct=reviewed);
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -268,7 +287,7 @@ class _AddBatchSheetState extends State<AddBatchSheet> {
                         ChoiceChip(
                           label: Text(location.name),
                           selected: _selectedLocationId == location.id,
-                          onSelected: (_) => setState(() => _selectedLocationId = location.id),
+                          onSelected: (_) => setState(() { _selectedLocationId = location.id; _selectedLocationUuid = location.locationUuid; }),
                         ),
                     ],
                   ),

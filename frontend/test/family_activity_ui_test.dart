@@ -44,7 +44,7 @@ class FamilyApi extends ApiClient {
   }
   int reads = 0;
   String? selectedActor, selectedKind;
-  int? selectedProduct;
+  String? selectedProduct;
   bool fail = false, empty = false;
   Completer<Map<String, dynamic>>? pending;
   final List<Map<String, String>> saves = [];
@@ -53,7 +53,7 @@ class FamilyApi extends ApiClient {
     String? cursor,
     String? actor,
     String? kind,
-    int? product,
+    String? product,
   }) async {
     reads++;
     selectedActor = actor;
@@ -82,7 +82,7 @@ class FamilyApi extends ApiClient {
           {'id': 'actor-fixture', 'name': 'alex'},
         ]
       : [
-          {'id': 3, 'name': 'Synthetic milk'},
+          {'id': 'product-fixture', 'name': 'Synthetic milk'},
         ];
   @override
   Future<void> loadPersonalPreferences() async {}

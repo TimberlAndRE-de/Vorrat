@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'conflict_review.dart';
 import 'package:provider/provider.dart';
 
 import '../api/client.dart';
@@ -39,15 +40,19 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
   late final TextEditingController _unitController;
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   int? _categoryId;
+  String? _categoryUuid;
   bool _saving = false;
+  late ShoppingListItem _expectedItem;
 
   @override
   void initState() {
     super.initState();
+    _expectedItem=widget.item;
     _nameController = TextEditingController(text: widget.item.name);
     _amountController = TextEditingController(text: formatAmount(widget.item.amount));
     _unitController = TextEditingController(text: widget.item.unit ?? '');
     _categoryId = widget.item.categoryId;
+    _categoryUuid = widget.item.categoryUuid;
   }
 
   @override
@@ -79,10 +84,18 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
         'amount': amount,
         'unit': unit.isEmpty ? null : unit,
         'category_id': _categoryId,
-      });
+        'category_uuid': _categoryUuid,
+      },expected:_expectedItem);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted){
+        final reviewed=await reviewConflict<ShoppingListItem>(context,e,() async {
+          final rows=await context.read<ApiClient>().listShoppingList();return rows.where((row)=>row.id==_expectedItem.id).firstOrNull;
+        },(row)=>row.itemUuid==_expectedItem.itemUuid && row.productUuid==_expectedItem.productUuid && row.unit==_expectedItem.unit,
+        (row)=>'${row.name}\n${row.amount} ${row.unit ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedItem=reviewed);
+      }
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -133,12 +146,14 @@ class _EditShoppingListItemSheetState extends State<EditShoppingListItemSheet> {
             NamedEntityField<Category>(
               key: _categoryFieldKey,
               initialName: widget.item.categoryName,
+              initialId: _categoryId,
+              initialUuid: _categoryUuid,
               label: l10n.categoryLabel,
               clearTooltip: l10n.clearCategoryTooltip,
               load: (api) => api.listCategories(),
               create: (api, name) => api.createCategory(name),
               errorMessage: (e) => l10n.couldNotAddCategory('$e'),
-              onChanged: (category) => setState(() => _categoryId = category?.id),
+              onChanged: (category) => setState(() { _categoryId = category?.id; _categoryUuid = category?.categoryUuid; }),
             ),
             const SizedBox(height: 16),
             Row(

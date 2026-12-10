@@ -69,7 +69,7 @@ app.add_middleware(
     allow_origins=app_settings.auth_allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization", "X-Vorrat-Account", "X-Vorrat-Batch", "X-Vorrat-Draft"],
+    allow_headers=["Content-Type", "X-CSRF-Token", "Authorization", "X-Vorrat-Account", "X-Vorrat-Batch", "X-Vorrat-Draft", "X-Vorrat-Objects", "X-Vorrat-Operation"],
 )
 app.add_middleware(RequestSecurity)
 app.include_router(authentication.router)

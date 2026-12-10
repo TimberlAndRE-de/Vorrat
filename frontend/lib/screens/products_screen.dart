@@ -86,7 +86,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      await context.read<ApiClient>().deleteProduct(product.id);
+      await context.read<ApiClient>().deleteProduct(product.id,expected:product);
       await _refresh();
     } catch (e) {
       if (mounted) {
@@ -119,6 +119,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
       ),
     );
     if (target == null || !mounted) return;
+    if(target.quantityUnit!=product.quantityUnit){
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(l10n.mergeUnitConflict)));return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -132,7 +135,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      await context.read<ApiClient>().mergeProduct(product.id, target.id);
+      await context.read<ApiClient>().mergeProduct(product.id, target.id,expected:product,into:target);
       await _refresh();
       // Stock rows moved between products -- anything already loaded is stale.
       if (mounted) await context.read<StockProvider>().refresh();

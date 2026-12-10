@@ -55,16 +55,18 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
   // their individual ids, so there's nothing to select there.
   bool _selectionMode = false;
   final Set<int> _selectedIds = {};
+  final Map<int,StockItem> _selection={};
 
   void _enterSelectionMode() => setState(() => _selectionMode = true);
 
   void _exitSelectionMode() => setState(() {
     _selectionMode = false;
     _selectedIds.clear();
+    _selection.clear();
   });
 
-  void _toggleItemSelected(int id) => setState(() {
-    if (!_selectedIds.add(id)) _selectedIds.remove(id);
+  void _toggleItemSelected(StockItem item) => setState(() {
+    if (!_selectedIds.add(item.id)){_selectedIds.remove(item.id);_selection.remove(item.id);}else{_selection[item.id]=item;}
   });
 
   @override
@@ -665,7 +667,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
       return CheckboxListTile(
         key: ValueKey(item.id),
         value: _selectedIds.contains(item.id),
-        onChanged: (_) => _toggleItemSelected(item.id),
+        onChanged: (_) => _toggleItemSelected(item),
         controlAffinity: ListTileControlAffinity.leading,
         secondary: statusDot(context, item.status),
         title: Text(item.productName),
@@ -682,9 +684,9 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
       canOpen: item.openedAt == null,
       dismissibleKey: item.id,
       emphasizeStatus: emphasize ? item.status : null,
-      onOpen: () => stock.markOpened(item.id),
+      onOpen: () => stock.markOpened(item.id,expected:item),
       onConsume: (amount, reason) => _consume(context, stock, item, amount, reason),
-      onDelete: () => _confirmDelete(context, stock, item.id, item.productName),
+      onDelete: () => _confirmDelete(context, stock, item, item.productName),
     );
   }
 
@@ -696,7 +698,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     String reason,
   ) async {
     try {
-      final logId = await stock.consume(item.id, amount, reason: reason);
+      final logId = await stock.consume(item.id, amount, reason: reason,expected:item);
       if (context.mounted) _showUndoConsumeSnackBar(context, stock, item, reason, logId);
       return true;
     } catch (e) {
@@ -743,7 +745,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     }
   }
 
-  Future<bool> _confirmDelete(BuildContext context, StockProvider stock, int id, String name) async {
+  Future<bool> _confirmDelete(BuildContext context, StockProvider stock, StockItem item, String name) async {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -758,7 +760,7 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
     );
     if (confirmed != true) return false;
     try {
-      await stock.delete(id);
+      await stock.delete(item.id,expected:item);
       return true;
     } catch (e) {
       if (context.mounted) {
@@ -776,9 +778,10 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
   // the user to retry or adjust instead of silently dropping it.
   Future<void> _bulkConsume(BuildContext context, StockProvider stock) async {
     final l10n = AppLocalizations.of(context)!;
-    final ids = _selectedIds.toList();
+    final selected=_selection.values.toList();
+    final ids=selected.map((row)=>row.id).toList();
     try {
-      final count = await stock.bulkConsume(ids);
+      final count = await stock.bulkConsume(ids,expected:selected);
       if (!context.mounted) return;
       _exitSelectionMode();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.bulkConsumedCount(count))));
@@ -791,6 +794,8 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
 
   Future<void> _bulkDelete(BuildContext context, StockProvider stock) async {
     final l10n = AppLocalizations.of(context)!;
+    final selected=_selection.values.toList();
+    final ids=selected.map((row)=>row.id).toList();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -803,9 +808,8 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
       ),
     );
     if (confirmed != true || !context.mounted) return;
-    final ids = _selectedIds.toList();
     try {
-      final count = await stock.bulkDelete(ids);
+      final count = await stock.bulkDelete(ids,expected:selected);
       if (!context.mounted) return;
       _exitSelectionMode();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.bulkDeletedCount(count))));
@@ -818,11 +822,12 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
 
   Future<void> _bulkMove(BuildContext context, StockProvider stock) async {
     final l10n = AppLocalizations.of(context)!;
+    final selected=_selection.values.toList();
+    final ids=selected.map((row)=>row.id).toList();
     final locationId = await _promptMoveLocation(context);
     if (locationId == null || !context.mounted) return;
-    final ids = _selectedIds.toList();
     try {
-      final count = await stock.bulkMove(ids, locationId);
+      final count = await stock.bulkMove(ids, locationId.id,expected:selected,locationUuid:locationId.locationUuid);
       if (!context.mounted) return;
       _exitSelectionMode();
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.bulkMovedCount(count))));
@@ -837,18 +842,19 @@ class _StockOverviewScreenState extends State<StockOverviewScreen> {
   // AddBatchSheet uses for a single new batch's location, just wrapped in a
   // dialog instead of a bottom sheet since there's no other field to show
   // alongside it. Reuses _locations, already loaded for the filter row.
-  Future<int?> _promptMoveLocation(BuildContext context) {
+  Future<Location?> _promptMoveLocation(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    int? selected = _locations.isNotEmpty ? _locations.first.id : null;
-    return showDialog<int>(
+    final locations=List<Location>.of(_locations);
+    Location? selected = locations.firstOrNull;
+    return showDialog<Location>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(l10n.moveToLocationTitle),
-          content: DropdownButtonFormField<int>(
+          content: DropdownButtonFormField<Location>(
             initialValue: selected,
             decoration: InputDecoration(labelText: l10n.locationLabel),
-            items: [for (final l in _locations) DropdownMenuItem(value: l.id, child: Text(l.name))],
+            items: [for (final l in locations) DropdownMenuItem(value: l, child: Text(l.name))],
             onChanged: (value) => setDialogState(() => selected = value),
           ),
           actions: [

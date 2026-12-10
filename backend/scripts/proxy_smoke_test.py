@@ -108,9 +108,9 @@ http {{
                 assert client.get("/api/products", headers={"Host": "evil.invalid"}).status_code == 400
                 import base64
                 product = client.post('/api/products', json={'name':'TLS photo fixture'}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
-                batch = client.post('/api/stock', json={'product_id':product['id'],'amount':1}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
+                batch = client.post('/api/stock', json={'product_id':product['id'],'product_uuid':product['product_uuid'],'product_revision':product['revision'],'amount':1}, headers={'Origin':base,'X-CSRF-Token':csrf}).json()
                 png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEUlEQVR4nGP4z8AARwgWXg4ArpMP8aaUSCMAAAAASUVORK5CYII=')
-                uploaded = client.post('/api/stock/'+str(batch['id'])+'/photos', files={'file':('fixture.png',png,'image/png')}, headers={'Origin':base,'X-CSRF-Token':csrf})
+                uploaded = client.post('/api/stock/'+str(batch['id'])+'/photos', files={'file':('fixture.png',png,'image/png')}, headers={'Origin':base,'X-CSRF-Token':csrf,'X-Vorrat-Batch':batch['batch_uuid']})
                 assert uploaded.status_code == 201
                 photo = uploaded.json()
                 guarded={'Origin':base,'X-CSRF-Token':csrf,'X-Vorrat-Batch':batch['batch_uuid']}
@@ -119,7 +119,7 @@ http {{
                 assert recognized.status_code == 200 and recognized.json()['requires_confirmation'] is True
                 assert client.patch('/api/settings',json={'notifications_enabled':True},headers=guarded).status_code == 200
                 assert client.patch('/api/auth/notification-preferences',json={'enabled':True},headers=guarded).status_code == 200
-                assert client.patch(f"/api/products/{product['id']}",json={'low_stock_threshold':2},headers=guarded).status_code == 200
+                assert client.patch(f"/api/products/{product['id']}",json={'low_stock_threshold':2},headers=guarded|{'X-Vorrat-Objects':json.dumps({'product:'+str(product['id']):[product['product_uuid'],product['revision']]})}).status_code == 200
                 events=client.get('/api/notification-events')
                 assert events.status_code == 200 and len(events.json()['items']) == 1
                 assert 'set-cookie' not in events.headers
@@ -127,6 +127,8 @@ http {{
                 assert client.post('/api/notification-events/'+original_event+'/ack',headers=guarded).status_code == 204
                 # Replenish and deplete entirely between real HTTPS feed pulls.
                 for amount in (3,1):
+                    batch=next(row for row in client.get('/api/stock').json() if row['id']==batch['id'])
+                    guarded['X-Vorrat-Objects']=json.dumps({'stock:'+str(batch['id']):[batch['batch_uuid'],batch['revision']]})
                     assert client.patch(f"/api/stock/{batch['id']}",json={'amount':amount},headers=guarded).status_code == 200
                 rearmed=client.get('/api/notification-events').json()['items']
                 assert len(rearmed) == 1 and rearmed[0]['event_id'] != original_event
@@ -135,6 +137,8 @@ http {{
                     assert client.get('/api/notification-events').json()['items'] == rearmed
                 for _ in range(2):
                     assert client.post('/api/notification-events/'+rearmed[0]['event_id']+'/ack',headers=guarded).status_code == 204
+                batch=next(row for row in client.get('/api/stock').json() if row['id']==batch['id'])
+                guarded['X-Vorrat-Objects']=json.dumps({'stock:'+str(batch['id']):[batch['batch_uuid'],batch['revision']]})
                 assert client.post(f"/api/stock/{batch['id']}/consume",json={'amount':0.25},headers=guarded).status_code == 200
                 assert client.get('/api/notification-events').json()['items'] == []
                 assert client.get(photo['url']).status_code == client.get(photo['thumbnail_url']).status_code == 200

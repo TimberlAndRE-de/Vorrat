@@ -61,14 +61,15 @@ class FakeApiClient extends ApiClient {
   }) async => batches;
 
   @override
-  Future<int> consumeStock(int id, double amount, {String reason = 'used'}) async {
+  Future<int> consumeStock(int id, double amount, {String reason = 'used',dynamic expected,
+}) async {
     consumeCalls.add({'id': id, 'amount': amount, 'reason': reason});
     batches = [];
     return consumeCalls.length;
   }
 
   @override
-  Future<void> markStockOpened(int id) async {
+  Future<void> markStockOpened(int id,{dynamic expected}) async {
     markedOpened = true;
   }
 }
@@ -349,7 +350,9 @@ void main() {
     expect(api.addStockCalls, [
       {
         'product_id': 1,
+        'product_uuid':null,'product_revision':1,
         'location_id': null,
+        'location_uuid': null,
         'amount': 1.0,
         'best_before_date': null,
         'price': null,

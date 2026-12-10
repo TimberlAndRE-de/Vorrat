@@ -7,7 +7,7 @@ on:
       - develop
   pull_request:
     # Stacked feature PRs receive the same read-only verification suite.
-    branches: [develop, main, 'feature/**']
+    branches: [develop, main, 'feature/**', 'fix/v2.0.0-audit-*']
   workflow_dispatch:
 
 permissions:

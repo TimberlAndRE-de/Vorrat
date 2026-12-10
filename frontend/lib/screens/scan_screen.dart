@@ -270,7 +270,7 @@ class _ScanScreenState extends State<ScanScreen> {
           ).showSnackBar(SnackBar(content: Text(l10n.nothingToActOn)));
           return;
         }
-        await stock.markOpened(unopened.first.id);
+        await stock.markOpened(unopened.first.id,expected:unopened.first);
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,
@@ -285,14 +285,14 @@ class _ScanScreenState extends State<ScanScreen> {
         final opened = batches.where((b) => b.openedAt != null);
         final toConsume = opened.isNotEmpty ? opened.first : batch;
         final usedAmount = _scanAmount(product, toConsume);
-        await stock.consume(toConsume.id, usedAmount, reason: 'used');
+        await stock.consume(toConsume.id, usedAmount, reason: 'used',expected:toConsume);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.scannedUsedAmount(product.name, _amountLabel(product, usedAmount)))),
         );
       case ScanMode.discard:
         final discardedAmount = _scanAmount(product, batch);
-        await stock.consume(batch.id, discardedAmount, reason: 'spoiled');
+        await stock.consume(batch.id, discardedAmount, reason: 'spoiled',expected:batch);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

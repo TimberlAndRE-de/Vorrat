@@ -1,3 +1,4 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 import json
 import time
@@ -72,7 +73,9 @@ def test_corrections_expiry_moves_bulk_csv_and_undo_are_audited(client):
     assert client.post(f'/api/stock/undo/{log_id}').status_code == 201
     restored = activities(client, kind='stock_restored')['items'][0]
     assert restored['before']['undo_activity_id'] is not None
-    assert client.post(f'/api/stock/undo/{log_id}').status_code == 404
+    replay=client.post(f'/api/stock/undo/{log_id}')
+    assert replay.status_code == 201
+    assert len(activities(client,kind='stock_restored')['items'])==1
     imported = client.post('/api/stock/import.csv', content='product_name,amount\nCSV rice,2\nInvalid,0\n', headers={'Content-Type': 'text/csv'})
     assert imported.status_code == 200 and imported.json()['imported'] == 1
     assert any(e['source'] == 'csv' for e in activities(client, kind='stock_added')['items'])
@@ -165,7 +168,7 @@ def test_deterministic_pagination_filters_validation_and_no_background_session_r
         if cursor is None: break
     assert all_ids == [e['id'] for e in activities(client)['items']]
     assert len(set(all_ids)) == len(all_ids)
-    assert all(e['product_id'] == product['id'] for e in activities(client, product_id=product['id'])['items'])
+    assert all(e['product_id'] == product['id'] for e in activities(client, product_uuid=product['product_uuid'])['items'])
     for params in ({'limit': 101}, {'limit': 0}, {'cursor': 'bad'}, {'kind': 'invalid'}, {'actor_id': '2'}):
         assert client.get('/api/activity', params=params).status_code == 422
     with auth.AuthSession() as db:
@@ -216,6 +219,7 @@ def test_simultaneous_household_consumption_is_serialized_and_attributed(client,
         db.add(product); db.flush()
         entry = StockEntry(product_id=product.id, amount=1)
         db.add(entry); db.commit(); entry_id = entry.id
+        expected=json.dumps({f'stock:{entry_id}':[entry.batch_uuid,entry.revision]})
     def dependency():
         with factory() as db: yield db
     previous = app.dependency_overrides[get_db]
@@ -223,10 +227,10 @@ def test_simultaneous_household_consumption_is_serialized_and_attributed(client,
     try:
         def consume(credentials):
             cookie, csrf = credentials
-            return client.post(f'/api/stock/{entry_id}/consume', json={'amount': 0.7}, headers={'Cookie': f'{auth.cookie_name()}={cookie}', 'X-CSRF-Token': csrf})
+            return client.post(f'/api/stock/{entry_id}/consume', json={'amount': 0.7}, headers={'Cookie': f'{auth.cookie_name()}={cookie}', 'X-CSRF-Token': csrf,'X-Vorrat-Objects':expected})
         with ThreadPoolExecutor(2) as pool:
             responses = list(pool.map(consume, [(first_cookie, first_csrf), (second_cookie, second_csrf)]))
-        assert sorted(r.status_code for r in responses) == [200, 422]
+        assert sorted(r.status_code for r in responses) == [200, 409]
         with factory() as db:
             assert db.get(StockEntry, entry_id).amount == pytest.approx(0.3)
             events = db.scalars(select(HouseholdActivity)).all()

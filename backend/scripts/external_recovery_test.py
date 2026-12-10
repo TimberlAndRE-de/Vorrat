@@ -77,13 +77,25 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.patch('/api/auth/preferences',json={'language':'de','view':'grouped'}).status_code==200
     assert c.patch('/api/auth/notification-preferences',json={'enabled':True}).status_code==200
     first=c.get('/api/stock').json()[0]
-    second=c.post('/api/stock',json={'product_id':first['product_id'],'amount':1}).json()
+    parent=c.get('/api/products/'+str(first['product_id'])).json()
+    second=c.post('/api/stock',json={'product_id':parent['id'],'product_uuid':parent['product_uuid'],'product_revision':parent['revision'],'amount':1}).json()
     photo_cases=[]
     for batch in (first,second):
-        r=c.post('/api/stock/'+str(batch['id'])+'/photos',files={'file':('fixture.png',Path('/data/uploads/fixture.png').read_bytes(),'image/png')},data={'purpose':'expiry','caption':'Synthetic recovery label'})
+        r=c.post('/api/stock/'+str(batch['id'])+'/photos',files={'file':('fixture.png',Path('/data/uploads/fixture.png').read_bytes(),'image/png')},data={'purpose':'expiry','caption':'Synthetic recovery label'},headers={'X-Vorrat-Batch':batch['batch_uuid']})
         assert r.status_code==201
         photo=r.json()
         photo_cases.append({'stock_id':batch['id'],'photo':photo,'digest':hashlib.sha256(c.get(photo['url']).content).hexdigest(),'thumbnail_digest':hashlib.sha256(c.get(photo['thumbnail_url']).content).hexdigest()})
+    historical=c.post('/api/products',json={'name':'Historical recovery fixture','quantity_unit':'kg'}).json()
+    r=c.post('/api/stock',json={'product_id':historical['id'],'product_uuid':historical['product_uuid'],'product_revision':historical['revision'],'amount':2,'expiry_kind':'use_by','best_before_date':'2032-02-29'})
+    assert r.status_code==201
+    original=r.json()
+    headers={'X-Vorrat-Objects':json.dumps({'stock:'+str(original['id']):[original['batch_uuid'],original['revision']]})}
+    consumed=c.post('/api/stock/'+str(original['id'])+'/consume',json={'amount':2},headers=headers).json()
+    operation_headers={'X-Vorrat-Operation':consumed['operation_uuid']}
+    undo_path='/api/stock/undo/'+str(consumed['consumption_log_id'])
+    restored=c.post(undo_path,headers=operation_headers);assert restored.status_code==201
+    assert c.post(undo_path,headers=operation_headers).json()==restored.json()
+    Path('/data/integrity-receipt.json').write_text(json.dumps({'operation':consumed,'restored':restored.json()}))
     activities=c.get('/api/activity').json()['items']
     assert activities and activities[0]['actor_name']=='recovery-admin'
     notifications=c.get('/api/notification-events').json()['items']
@@ -194,15 +206,32 @@ with httpx.Client(base_url='http://localhost:8099',trust_env=False,timeout=30) a
     assert c.get('/api/products',headers={'Cookie':'vorrat_session='+v['cookie']}).status_code==401
     assert c.get('/api/products',headers={'Authorization':'Bearer '+v['token']}).status_code==401
     r=c.post('/api/auth/login',json={'username':'recovery-admin','password':v['password']}); assert r.status_code==200
+    login_user=r.json()['user']
     assert c.get('/api/products').json()[0]['name']=='Fixture rice'
     assert c.get('/uploads/fixture.png').status_code==200
     assert c.get('/api/settings').json()['currency']=='GBP'
     assert c.get('/api/stock/export.csv').status_code==200
+    from pathlib import Path
+    receipt=json.loads(Path('/data/integrity-receipt.json').read_text())
+    c.headers['X-CSRF-Token']=r.json()['csrf_token']
+    replay=c.post('/api/stock/undo/'+str(receipt['operation']['consumption_log_id']),headers={'X-Vorrat-Operation':receipt['operation']['operation_uuid']})
+    assert replay.status_code==201 and replay.json()==receipt['restored']
     assert len(c.get('/api/auth/users').json())==2
     assert c.get('/api/auth/tokens').json()[0]['revoked_at'] is not None
+    historical=c.post('/api/products',json={'name':'Historical recovery fixture','quantity_unit':'kg'}).json()
+    r=c.post('/api/stock',json={'product_id':historical['id'],'product_uuid':historical['product_uuid'],'product_revision':historical['revision'],'amount':2,'expiry_kind':'use_by','best_before_date':'2032-02-29'})
+    assert r.status_code==201
+    original=r.json()
+    headers={'X-Vorrat-Objects':json.dumps({'stock:'+str(original['id']):[original['batch_uuid'],original['revision']]})}
+    consumed=c.post('/api/stock/'+str(original['id'])+'/consume',json={'amount':2},headers=headers).json()
+    operation_headers={'X-Vorrat-Operation':consumed['operation_uuid']}
+    undo_path='/api/stock/undo/'+str(consumed['consumption_log_id'])
+    restored=c.post(undo_path,headers=operation_headers);assert restored.status_code==201
+    assert c.post(undo_path,headers=operation_headers).json()==restored.json()
+    Path('/data/integrity-receipt.json').write_text(json.dumps({'operation':consumed,'restored':restored.json()}))
     activities=c.get('/api/activity').json()['items']
     assert activities and activities[0]['actor_name']=='recovery-admin'
-    assert activities[0]['actor_id']==r.json()['user']['account_id']
+    assert activities[0]['actor_id']==login_user['account_id']
     preferences=c.get('/api/auth/preferences').json()
     assert preferences['language']=='de' and preferences['view']=='grouped'
     assert c.get('/api/auth/notification-preferences').json()['enabled'] is True

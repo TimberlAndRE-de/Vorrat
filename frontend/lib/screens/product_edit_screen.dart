@@ -1,5 +1,6 @@
 import '../widgets/private_image.dart';
 import 'package:flutter/material.dart';
+import '../widgets/conflict_review.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -24,6 +25,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   final _categoryFieldKey = GlobalKey<NamedEntityFieldState<Category>>();
   final _locationFieldKey = GlobalKey<NamedEntityFieldState<Location>>();
   int? _categoryId;
+  String? _categoryUuid;
   String? _categoryName;
   late String _quantityUnit;
   late final TextEditingController _bestBeforeDaysController;
@@ -34,8 +36,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   late final TextEditingController _defaultConsumeAmountController;
   late bool _doesNotSpoil;
   int? _selectedLocationId;
+  String? _selectedLocationUuid;
   String? _imageUrl;
   bool _saving = false;
+  late Product _expectedProduct;
   bool _refreshingFromOff = false;
   late String? _barcode;
   bool _generatingQrLabel = false;
@@ -52,8 +56,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   void initState() {
     super.initState();
     final p = widget.product;
+    _expectedProduct=p;
     _nameController = TextEditingController(text: p.name);
     _categoryId = p.categoryId;
+    _categoryUuid = p.categoryUuid;
     _categoryName = p.categoryName;
     _quantityUnit = p.quantityUnit;
     _barcode = p.barcode;
@@ -77,6 +83,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     );
     _doesNotSpoil = p.doesNotSpoil;
     _selectedLocationId = p.defaultLocationId;
+    _selectedLocationUuid = p.defaultLocationUuid;
     _imageUrl = p.imageUrl;
     _extraBarcodes = List<String>.from(p.extraBarcodes);
     _newBarcodeController = TextEditingController();
@@ -99,8 +106,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// caller's business: the copy takes a new name and no photo.
   Map<String, dynamic> _payload() => {
         'category_id': _categoryId,
+        'category_uuid': _categoryUuid,
         'quantity_unit': _quantityUnit.isEmpty ? 'pcs' : _quantityUnit,
         'default_location_id': _selectedLocationId,
+        'default_location_uuid': _selectedLocationUuid,
         'default_best_before_days':
             _doesNotSpoil ? null : int.tryParse(_bestBeforeDaysController.text),
         'default_open_shelf_life_days': int.tryParse(_openShelfLifeDaysController.text),
@@ -164,10 +173,16 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         'name': _nameController.text,
         ..._payload(),
         if (_imageUrl != widget.product.imageUrl) 'image_url': _imageUrl,
-      });
+      },expected:_expectedProduct);
       if (!mounted) return;
       Navigator.of(context).pop(true);
     } catch (e) {
+      if(mounted){
+        final reviewed=await reviewConflict<Product>(context,e,()=>api.getProduct(_expectedProduct.id),
+          (row)=>row.productUuid==_expectedProduct.productUuid && row.quantityUnit==_expectedProduct.quantityUnit,
+          (row)=>'${row.name}\n${row.quantityUnit}\n${row.lowStockThreshold ?? ""}\n${row.targetStockLevel ?? ""}');
+        if(reviewed!=null && mounted)setState(()=>_expectedProduct=reviewed);
+      }
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(
@@ -183,7 +198,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _refreshingFromOff = true);
     final api = context.read<ApiClient>();
     try {
-      final data = await api.refreshProductFromOff(widget.product.id);
+      final data = await api.refreshProductFromOff(widget.product.id,expected:_expectedProduct);
       if (!mounted) return;
       final offCategory = data['category'] as String?;
       if (offCategory != null) {
@@ -224,9 +239,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       final updated = await api.updateProduct(widget.product.id, {
         'barcode': 'VORRAT-${widget.product.id}',
-      });
+      },expected:_expectedProduct);
       if (!mounted) return;
-      setState(() => _barcode = updated.barcode);
+      setState(() { _barcode = updated.barcode; _expectedProduct=updated; });
       await _showQrLabelDialog();
     } catch (e) {
       if (mounted) {
@@ -280,10 +295,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _barcodeBusy = true);
     final api = context.read<ApiClient>();
     try {
-      final updated = await api.addProductBarcode(widget.product.id, code);
+      final updated = await api.addProductBarcode(widget.product.id, code,expected:_expectedProduct);
       if (!mounted) return;
       setState(() {
         _extraBarcodes = updated.extraBarcodes;
+        _expectedProduct=updated;
         _newBarcodeController.clear();
       });
     } catch (e) {
@@ -302,9 +318,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _barcodeBusy = true);
     final api = context.read<ApiClient>();
     try {
-      final updated = await api.removeProductBarcode(widget.product.id, code);
+      final updated = await api.removeProductBarcode(widget.product.id, code,expected:_expectedProduct);
       if (!mounted) return;
-      setState(() => _extraBarcodes = updated.extraBarcodes);
+      setState(() { _extraBarcodes = updated.extraBarcodes; _expectedProduct=updated; });
     } catch (e) {
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;
@@ -410,6 +426,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           NamedEntityField<Category>(
             key: _categoryFieldKey,
             initialName: _categoryName,
+            initialId: _categoryId,
+            initialUuid: _categoryUuid,
             label: l10n.categoryLabel,
             clearTooltip: l10n.clearCategoryTooltip,
             load: (api) => api.listCategories(),
@@ -417,6 +435,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             errorMessage: (e) => l10n.couldNotAddCategory('$e'),
             onChanged: (category) => setState(() {
               _categoryId = category?.id;
+              _categoryUuid = category?.categoryUuid;
               _categoryName = category?.name;
             }),
           ),
@@ -433,12 +452,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           NamedEntityField<Location>(
             key: _locationFieldKey,
             initialId: _selectedLocationId,
+            initialUuid: _selectedLocationUuid,
             label: l10n.defaultLocationLabel,
             clearTooltip: l10n.clearLocationTooltip,
             load: (api) => api.listLocations(),
             create: (api, name) => api.createLocation(name),
             errorMessage: (e) => l10n.couldNotAddLocation('$e'),
-            onChanged: (location) => setState(() => _selectedLocationId = location?.id),
+            onChanged: (location) => setState(() { _selectedLocationId = location?.id; _selectedLocationUuid = location?.locationUuid; }),
           ),
           const SizedBox(height: 12),
           SwitchListTile(

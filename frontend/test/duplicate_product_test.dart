@@ -28,7 +28,7 @@ class FakeApiClient extends ApiClient {
   }
 
   @override
-  Future<Product> updateProduct(int id, Map<String, dynamic> payload) async {
+  Future<Product> updateProduct(int id, Map<String, dynamic> payload,{dynamic expected}) async {
     lastUpdatePayload = {'id': id, ...payload};
     return Product(id: id, name: 'Homemade Jam', barcode: payload['barcode']);
   }

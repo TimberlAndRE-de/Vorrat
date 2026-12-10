@@ -213,6 +213,7 @@ class _ConsumptionHistoryScreenState extends State<ConsumptionHistoryScreen> {
             [
               formatAmount(entry.amount),
               if (entry.quantityUnit != null) entry.quantityUnit!,
+              if(entry.productUuid==null) l10n.historicalUnknown,
             ].join(' '),
           ),
           trailing: Text(spoiled ? l10n.spoiledLabel : l10n.usedLabel),

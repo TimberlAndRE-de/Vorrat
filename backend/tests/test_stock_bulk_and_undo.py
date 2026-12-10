@@ -115,7 +115,7 @@ def test_undo_restores_the_snapshot_and_ignores_a_tampering_body(client):
     assert len(client.get(f"/api/stock?product_id={real['id']}").json()) == 1
 
 
-def test_undo_deletes_the_log_row_so_stats_are_not_overstated(client):
+def test_undo_retains_receipt_but_excludes_log_from_consumption_reports(client):
     product = _product(client, "Milk")
     entry = _entry(client, product["id"], 2)
     log_id = client.post(
@@ -127,7 +127,7 @@ def test_undo_deletes_the_log_row_so_stats_are_not_overstated(client):
     assert [x for x in client.get("/api/consumption-log").json() if x["id"] == log_id] == []
 
 
-def test_undo_is_one_shot(client):
+def test_undo_is_idempotent(client):
     product = _product(client, "Milk")
     entry = _entry(client, product["id"], 2)
     log_id = client.post(
@@ -135,7 +135,8 @@ def test_undo_is_one_shot(client):
     ).json()["consumption_log_id"]
 
     assert client.post(f"/api/stock/undo/{log_id}").status_code == 201
-    assert client.post(f"/api/stock/undo/{log_id}").status_code == 404
+    assert client.post(f"/api/stock/undo/{log_id}").status_code == 201
+    assert len(client.get("/api/stock").json())==1
 
 
 def test_undo_unknown_log_id_creates_nothing(client):

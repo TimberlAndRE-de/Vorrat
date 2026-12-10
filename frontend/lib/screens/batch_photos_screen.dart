@@ -198,7 +198,7 @@ class _BatchPhotosScreenState extends State<BatchPhotosScreen> {
       final selected=await chooseDate(context,(result['candidates'] as List).cast<Map<String,dynamic>>(),previousDate:result['previous_date'] as String?);
       if(!_current || selected==null) return;
       await api.confirmExpiry(widget.stockId,widget.batchUuid!,previousDate:result['previous_date'] as String?,previousKind:result['previous_kind'] as String,
-        date:selected.date.toIso8601String().split('T').first,kind:selected.kind,source:'ocr');
+        date:selected.date.toIso8601String().split('T').first,kind:selected.kind,source:'ocr',revision:result['revision'] as int?);
     } catch(_) {if(_current)setState(()=>_failed=true);}
     finally {if(_current)setState(()=>_busy=false);}
   }

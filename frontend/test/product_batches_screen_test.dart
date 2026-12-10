@@ -36,7 +36,7 @@ class FakeApiClient extends ApiClient {
       ];
 
   @override
-  Future<void> markStockOpened(int id) async {
+  Future<void> markStockOpened(int id,{dynamic expected}) async {
     opened = true;
   }
 
@@ -49,7 +49,7 @@ class FakeApiClient extends ApiClient {
   }
 
   @override
-  Future<void> updateStock(int id, Map<String, dynamic> payload) async {
+  Future<void> updateStock(int id, Map<String, dynamic> payload,{dynamic expected}) async {
     updatedStock = {'id': id, ...payload};
   }
 }

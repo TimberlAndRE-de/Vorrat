@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from app import preconditions
 from app.activity import inventory_session as get_db
 from app.activity import record as activity_record, shopping_values, shopping_record
 from app.models import Category, Product, ShoppingListItem, StockEntry
@@ -30,13 +31,18 @@ def _display_unit(item: ShoppingListItem) -> str | None:
 def _to_read(item: ShoppingListItem) -> ShoppingListItemRead:
     return ShoppingListItemRead(
         id=item.id,
+        item_uuid=item.item_uuid,
+        revision=item.revision,
         product_id=item.product_id,
+        product_uuid=item.product.product_uuid if item.product else None,
+        product_revision=item.product.revision if item.product else None,
         name=_display_name(item),
         amount=item.amount,
         unit=_display_unit(item),
         done=item.done,
         category_id=item.category_id,
         category_name=item.category_name,
+        category_uuid=item.category_uuid,
         created_at=item.created_at,
     )
 
@@ -58,11 +64,10 @@ def list_shopping_list(db: Session = Depends(get_db)):
 
 @router.post("", response_model=ShoppingListItemRead, status_code=201)
 def create_shopping_list_item(payload: ShoppingListItemCreate, db: Session = Depends(get_db)):
-    if payload.product_id is not None and not db.get(Product, payload.product_id):
-        raise HTTPException(404, "Product not found")
-    if payload.category_id is not None and not db.get(Category, payload.category_id):
-        raise HTTPException(404, "Category not found")
-    item = ShoppingListItem(**payload.model_dump())
+    if payload.product_id is not None:
+        preconditions.require(db,'product',payload.product_id,[payload.product_uuid,payload.product_revision])
+    preconditions.require_lifetime(db, 'category', payload.category_id)
+    item = ShoppingListItem(**payload.model_dump(exclude={'product_uuid','product_revision'}))
     db.add(item)
     db.flush()
     shopping_record(db, 'shopping_added', item)
@@ -72,15 +77,13 @@ def create_shopping_list_item(payload: ShoppingListItemCreate, db: Session = Dep
 
 
 @router.delete("/done")
-def clear_done_shopping_list_items(db: Session = Depends(get_db)):
+def clear_done_shopping_list_items(request: Request, db: Session = Depends(get_db)):
     # Declared before /{item_id} -- otherwise "done" would be captured as
     # item_id and 422 on the int conversion.
-    entries = (
-        db.query(ShoppingListItem)
-        .options(joinedload(ShoppingListItem.product))
-        .filter(ShoppingListItem.done.is_(True))
-        .all()
-    )
+    if 'X-Vorrat-Objects' not in request.headers:raise HTTPException(428,'object_precondition_required')
+    identifiers=[int(key.split(':',1)[1]) for key in db.info['expected_objects'] if key.startswith('shopping:') and key.split(':',1)[1].isdigit()]
+    entries=[preconditions.require(db,'shopping',identifier) for identifier in identifiers]
+    if any(not item.done for item in entries):raise HTTPException(409,'object_revision_changed')
     for item in entries:
         shopping_record(db, 'shopping_removed', item, shopping_values(item))
         db.delete(item)
@@ -137,14 +140,12 @@ def update_shopping_list_item(
     item = db.get(ShoppingListItem, item_id)
     if not item:
         raise HTTPException(404, "Shopping list item not found")
-    data = payload.model_dump(exclude_unset=True)
+    data = payload.model_dump(exclude_unset=True,exclude={'product_uuid','product_revision'})
     before = shopping_values(item)
     if "product_id" in data and data["product_id"] is not None:
-        if not db.get(Product, data["product_id"]):
-            raise HTTPException(404, "Product not found")
+        preconditions.require(db,'product',data['product_id'],[payload.product_uuid,payload.product_revision])
     if "category_id" in data and data["category_id"] is not None:
-        if not db.get(Category, data["category_id"]):
-            raise HTTPException(404, "Category not found")
+        preconditions.require_lifetime(db, 'category', data['category_id'])
     # Validate the *merged* result (existing row + incoming fields) before
     # touching the session -- a PATCH that only sets product_id to null (with
     # name already null/blank) must not be allowed to drop both identities,

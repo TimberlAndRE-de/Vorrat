@@ -7,7 +7,7 @@ import '../widgets/refreshable_list.dart';
 /// An `{id, name}` row, the only shape this screen renders. Both [Location]
 /// and [Category] destructure to it, so neither model needs a shared base
 /// class just to be listed here.
-typedef NamedItem = ({int id, String name});
+typedef NamedItem = ({int id, String name, String? uuid});
 
 /// The list + add/rename/delete screen shared by Categories and Locations.
 ///
@@ -51,8 +51,8 @@ class NamedCrudScreen extends StatefulWidget {
 
   final Future<List<NamedItem>> Function() load;
   final Future<void> Function(String name) create;
-  final Future<void> Function(int id, String name) rename;
-  final Future<void> Function(int id) remove;
+  final Future<void> Function(NamedItem item, String name) rename;
+  final Future<void> Function(NamedItem item) remove;
 
   @override
   State<NamedCrudScreen> createState() => _NamedCrudScreenState();
@@ -108,7 +108,7 @@ class _NamedCrudScreenState extends State<NamedCrudScreen> {
   Future<void> _rename(NamedItem item) async {
     final name = await _promptName(context, title: widget.renameTitle, initialValue: item.name);
     if (name == null || !mounted) return;
-    await _mutate(() => widget.rename(item.id, name), widget.renameError);
+    await _mutate(() => widget.rename(item, name), widget.renameError);
   }
 
   Future<void> _delete(NamedItem item) async {
@@ -125,7 +125,7 @@ class _NamedCrudScreenState extends State<NamedCrudScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _mutate(() => widget.remove(item.id), widget.deleteError);
+    await _mutate(() => widget.remove(item), widget.deleteError);
   }
 
   static Future<String?> _promptName(

@@ -479,5 +479,12 @@
   "smartAcknowledge": "Hinweis best\u00e4tigen",
   "smartTokenRead": "Gemeinsame Vorratshinweise und Zusammenfassungen lesen",
   "smartTokenAck": "Nur Vorratshinweise best\u00e4tigen",
-  "smartOpenedShelfLife": "Haltbarkeit nach dem \u00d6ffnen"
+  "smartOpenedShelfLife": "Haltbarkeit nach dem \u00d6ffnen",
+  "objectConflict": "Dieser Eintrag wurde geändert. Deine Eingaben bleiben erhalten. Aktualisiere und prüfe die aktuellen Werte vor dem erneuten Speichern.",
+  "unitConflict": "Die Einheit kann bei vorhandenen Mengen, Schwellwerten oder Historie nicht geändert werden. Lege ein separates Produkt mit der gewünschten Einheit an.",
+  "mergeUnitConflict": "Nur Produkte mit genau derselben Mengeneinheit können zusammengeführt werden.",
+  "historicalUnknown": "Historische Produktidentität unbekannt",
+  "undoUnavailable": "Dieser Vorgang kann nicht mehr wiederhergestellt werden. Der historische Eintrag bleibt erhalten.",
+  "reviewCurrentValues": "Aktuelle Werte prüfen",
+  "keepEditableInput": "Meine Eingaben zum Prüfen behalten"
 }
